@@ -46,6 +46,23 @@ public class MemberController {
         return Result.ok(walletService.transactions(u.memberId()));
     }
 
+    @GetMapping("/recharge-packages")
+    public Result<List<Map<String, Object>>> rechargePackages() {
+        return Result.ok(WalletService.rechargePackages());
+    }
+
+    /** 顾客自助充值（演示环境为模拟在线支付） */
+    @PostMapping("/me/recharge")
+    public Result<Member> selfRecharge(@RequestBody Map<String, Object> body) {
+        LoginUser u = AuthContext.get();
+        if (u.memberId() == null) throw new BizException("当前账号不是会员");
+        BigDecimal amount = Params.toDec(body.get("amount"));
+        Member m = walletService.selfRecharge(u.memberId(), amount);
+        logService.log(u, "SELF_RECHARGE", "MEMBER", u.memberId(),
+                "会员自助充值本金 " + amount + "，赠送 " + WalletService.giftOf(amount));
+        return Result.ok(memberMapper.selectById(m.getId()));
+    }
+
     @GetMapping("/{id}/transactions")
     public Result<List<WalletTransaction>> txns(@PathVariable Long id) {
         LoginUser u = AuthContext.get();

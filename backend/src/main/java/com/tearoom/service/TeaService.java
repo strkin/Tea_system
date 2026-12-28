@@ -34,6 +34,7 @@ public class TeaService {
     private final MemberMapper memberMapper;
     private final StaffMapper staffMapper;
     private final OperationLogService logService;
+    private final NotificationService notificationService;
     private static final BigDecimal ZERO = new BigDecimal("0.00");
 
     public List<TeaStorage> list(LoginUser user) {
@@ -54,38 +55,61 @@ public class TeaService {
     }
 
     @Transactional
-    public TeaStorage add(Map<String, Object> body, Long operatorId) {
-        Long memberId = toLong(body.get("memberId"));
+    public TeaStorage add(Map<String, Object> body, LoginUser user) {
+        boolean customer = user.isCustomer();
+        Long memberId = customer ? user.memberId() : toLong(body.get("memberId"));
         if (memberId == null) throw new BizException("请选择寄存顾客");
         if (memberMapper.selectById(memberId) == null) throw new BizException("会员不存在");
         String teaName = str(body.get("teaName"));
         String category = str(body.get("category"));
         if (teaName == null || teaName.isBlank()) throw new BizException("请填写茶叶名称");
+        teaName = teaName.trim();
+        if (teaName.length() > 30) throw new BizException("茶叶名称不能超过 30 个字");
         if (category == null || category.isBlank()) throw new BizException("请填写茶叶品类");
+        category = category.trim();
+        if (category.length() > 20) throw new BizException("茶叶品类不能超过 20 个字");
         BigDecimal total = dec(body.get("totalGrams"));
         if (total == null || total.compareTo(BigDecimal.ZERO) <= 0) throw new BizException("入库重量必须大于 0");
+        if (total.compareTo(new BigDecimal("50000")) > 0) throw new BizException("单次寄存重量不能超过 50000 克");
         LocalDate storageDate = Dates.parseDate(str(body.get("storageDate")));
         if (storageDate == null) storageDate = LocalDate.now();
-        Integer shelf = body.get("shelfLifeDays") == null ? 180 : Integer.parseInt(String.valueOf(body.get("shelfLifeDays")));
-        if (shelf <= 0) throw new BizException("保质期天数必须大于 0");
-        String canNo = str(body.get("canNo"));
+        if (storageDate.isAfter(LocalDate.now())) throw new BizException("寄存日期不能晚于今天");
+        int shelf = 180;
+        if (body.get("shelfLifeDays") != null && !String.valueOf(body.get("shelfLifeDays")).isBlank()) {
+            try {
+                shelf = Integer.parseInt(String.valueOf(body.get("shelfLifeDays")).trim());
+            } catch (NumberFormatException e) {
+                throw new BizException("保质期天数不正确");
+            }
+        }
+        if (shelf <= 0 || shelf > 3650) throw new BizException("保质期天数需在 1 至 3650 天之间");
+        String canNo = customer ? null : str(body.get("canNo"));
         if (canNo == null || canNo.isBlank()) canNo = generateCanNo();
 
         TeaStorage s = new TeaStorage();
         s.setMemberId(memberId);
         s.setCanNo(canNo.trim());
-        s.setTeaName(teaName.trim());
-        s.setCategory(category.trim());
+        s.setTeaName(teaName);
+        s.setCategory(category);
         s.setTotalGrams(total.setScale(2, RoundingMode.HALF_UP));
         s.setRemainingGrams(total.setScale(2, RoundingMode.HALF_UP));
         s.setStorageDate(storageDate);
         s.setShelfLifeDays(shelf);
         s.setExpireDate(storageDate.plusDays(shelf));
         s.setStatus(1);
-        s.setRemark(str(body.get("remark")));
+        String remark = str(body.get("remark"));
+        if (remark != null && remark.length() > 100) remark = remark.substring(0, 100);
+        s.setRemark(remark);
         s.setCreatedAt(LocalDateTime.now());
         s.setUpdatedAt(LocalDateTime.now());
         storageMapper.insert(s);
+        logService.log(user, "TEA_STORE", "TEA_STORAGE", s.getId(),
+                "存茶「" + s.getTeaName() + "」罐号 " + s.getCanNo() + " 入库 " + s.getTotalGrams() + " 克，到期 " + s.getExpireDate()
+                        + (customer ? "（顾客自助寄存）" : "（门店登记寄存）"));
+        notificationService.notifyMember(memberId, "TEA_STORE", "存茶登记成功",
+                "您已寄存「" + s.getTeaName() + "」（" + s.getCategory() + "）" + s.getTotalGrams().stripTrailingZeros().toPlainString()
+                        + " 克，罐号 " + s.getCanNo() + "，寄存日期 " + s.getStorageDate() + "，到期日期 " + s.getExpireDate()
+                        + "。到期前 30 天会提醒您取用或续存。", null, "TEA", s.getId());
         return storageMapper.selectById(s.getId());
     }
 

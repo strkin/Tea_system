@@ -1,0 +1,232 @@
+<template>
+  <div class="msg-page" :class="{ 'show-detail': !!detail }">
+    <header class="msg-header">
+      <div class="msg-header-inner">
+        <button type="button" class="hd-btn" @click="goBack">‹ 返回</button>
+        <div class="hd-title">消息中心</div>
+        <button type="button" class="hd-btn" :disabled="totalUnread === 0" @click="readAll">全部已读</button>
+      </div>
+    </header>
+
+    <div class="msg-body">
+      <!-- 会话列表 -->
+      <aside class="conv-list">
+        <div v-if="!loading && !convs.length" class="list-empty">
+          <div class="empty-ico">信</div>
+          <p>暂时没有消息</p>
+          <span class="muted">订厢、支付、开场提醒、超时、存茶临期等通知会出现在这里</span>
+        </div>
+        <div v-for="c in convs" :key="c.key" class="conv-item"
+             :class="{ active: activeKey === c.key, unread: c.unreadCount > 0 }" @click="openConv(c)">
+          <div class="conv-avatar" :class="c.category">{{ catChar(c.category) }}</div>
+          <div class="conv-main">
+            <div class="conv-line">
+              <span class="conv-title">{{ c.title }}</span>
+              <span class="conv-time">{{ shortTime(c.lastTime) }}</span>
+            </div>
+            <div class="conv-line sub">
+              <span class="conv-snippet">
+                <span v-if="c.unreadCount > 0" class="unread-dot"></span>{{ c.lastTitle }}：{{ c.lastContent }}
+              </span>
+              <span v-if="c.unreadCount > 0" class="unread-badge">{{ c.unreadCount }}</span>
+            </div>
+            <div class="conv-meta" v-if="c.subtitle">{{ c.subtitle }}</div>
+          </div>
+        </div>
+        <p class="list-foot muted">系统每 60 秒自动检查开场提醒、释放提醒、超时占用、存茶临期与爽约订单；已读状态打开会话即生效。</p>
+      </aside>
+
+      <!-- 会话详情 -->
+      <section class="conv-detail" v-if="detail">
+        <div class="detail-head">
+          <button type="button" class="detail-back" @click="backToList">‹ 消息列表</button>
+          <div class="detail-avatar" :class="detail.category">{{ catChar(detail.category) }}</div>
+          <div class="detail-title">
+            <b>{{ detail.title }}</b>
+            <span class="muted" v-if="detail.subtitle">{{ detail.subtitle }}</span>
+          </div>
+        </div>
+
+        <div class="thread" ref="threadRef">
+          <template v-for="(m, i) in detail.messages" :key="m.id">
+            <div v-if="i === 0 || dayOf(m.createdAt) !== dayOf(detail.messages[i - 1].createdAt)" class="day-sep">
+              {{ dayLabel(m.createdAt) }}
+            </div>
+            <div class="bubble-row">
+              <div class="bubble-avatar" :class="detail.category">{{ catChar(detail.category) }}</div>
+              <div class="bubble">
+                <div class="b-title">{{ m.title }}</div>
+                <div class="b-content">{{ m.content }}</div>
+                <div class="b-time">{{ m.createdAt.slice(5, 16) }}</div>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <div class="detail-actions" v-if="action">
+          <el-button type="primary" round class="action-btn" @click="goAction">{{ action.label }}</el-button>
+        </div>
+      </section>
+
+      <section class="conv-detail empty" v-else>
+        <div class="detail-empty">
+          <div class="empty-ico">信</div>
+          <p>点击左侧消息，查看完整对话详情</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, nextTick } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import api from '../api'
+
+const router = useRouter()
+const route = useRoute()
+const isCustomer = computed(() => route.meta.role === 'CUSTOMER')
+
+const convs = ref([])
+const detail = ref(null)
+const activeKey = ref('')
+const loading = ref(true)
+const threadRef = ref(null)
+
+const totalUnread = computed(() => convs.value.reduce((s, c) => s + (c.unreadCount || 0), 0))
+
+const catChar = c => ({ booking: '订', tea: '茶', wallet: '钱' }[c] || '信')
+const dayOf = s => (s || '').slice(0, 10)
+function todayStr() {
+  const d = new Date(); const p = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+function shortTime(s) {
+  if (!s) return ''
+  return dayOf(s) === todayStr() ? s.slice(11, 16) : s.slice(5, 16)
+}
+function dayLabel(s) {
+  return dayOf(s) === todayStr() ? '今天' : s.slice(0, 10)
+}
+
+const action = computed(() => {
+  const d = detail.value
+  if (!d) return null
+  if (d.bizType === 'BOOKING') {
+    return isCustomer.value
+      ? { label: '查看我的订厢单', to: '/customer?tab=orders' }
+      : { label: '前往运营台处理', to: '/admin?tab=ops' }
+  }
+  if (d.bizType === 'TEA') {
+    return isCustomer.value
+      ? { label: '查看我的存茶', to: '/customer?tab=tea' }
+      : { label: '前往存茶台账', to: '/admin?tab=tea' }
+  }
+  if (d.bizType === 'WALLET') {
+    return isCustomer.value ? { label: '去充值', to: '/customer?recharge=1' } : null
+  }
+  return null
+})
+function goAction() {
+  if (action.value) router.push(action.value.to)
+}
+
+async function loadConvs() {
+  try { convs.value = await api.get('/notifications/conversations') } catch (e) { convs.value = [] }
+  finally { loading.value = false }
+}
+async function openConv(c) {
+  activeKey.value = c.key
+  try {
+    detail.value = await api.get('/notifications/conversation', { params: { bizType: c.bizType, bizId: c.bizId } })
+    c.unreadCount = 0
+    if (detail.value.messages) detail.value.messages.forEach(m => { m.readFlag = 1 })
+    await nextTick()
+    if (threadRef.value) threadRef.value.scrollTop = threadRef.value.scrollHeight
+  } catch (e) {
+    detail.value = null
+  }
+}
+function backToList() {
+  detail.value = null
+  activeKey.value = ''
+  loadConvs()
+}
+async function readAll() {
+  await api.post('/notifications/read-all')
+  convs.value.forEach(c => { c.unreadCount = 0 })
+  if (detail.value && detail.value.messages) detail.value.messages.forEach(m => { m.readFlag = 1 })
+}
+function goBack() {
+  router.push(isCustomer.value ? '/customer' : '/admin')
+}
+
+onMounted(async () => {
+  await loadConvs()
+  if (window.innerWidth > 860 && convs.value.length && !detail.value) openConv(convs.value[0])
+})
+</script>
+
+<style scoped>
+.msg-page { min-height: 100vh; display: flex; flex-direction: column; background: #eef4f3; }
+.msg-header { background: linear-gradient(90deg, #0d3a36 0%, #14524c 60%, #1f6a62 100%); color: #fff; position: sticky; top: 0; z-index: 20; box-shadow: 0 2px 12px rgba(13, 58, 54, .18); }
+.msg-header-inner { max-width: 1080px; margin: 0 auto; height: 54px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hd-btn { background: rgba(255, 255, 255, .14); color: #fff; border: 1px solid rgba(255, 255, 255, .38); border-radius: 16px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.hd-btn:disabled { opacity: .45; cursor: default; }
+.hd-title { font-size: 16px; font-weight: 700; letter-spacing: 1px; }
+.msg-body { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 12px; display: flex; gap: 12px; align-items: stretch; height: calc(100vh - 54px); }
+
+.conv-list { flex: 0 0 340px; min-width: 0; background: #fff; border: 1px solid #e3efed; border-radius: 14px; box-shadow: 0 2px 12px rgba(20, 82, 76, .06); display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
+.conv-item { display: flex; gap: 10px; padding: 12px 14px; cursor: pointer; border-bottom: 1px solid #f0f6f5; transition: background .15s; }
+.conv-item:hover { background: #f5fbfa; }
+.conv-item.active { background: #eaf4f2; }
+.conv-avatar, .bubble-avatar, .detail-avatar { flex: none; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; background: #4e8d84; }
+.conv-avatar { width: 38px; height: 38px; border-radius: 11px; font-size: 15px; }
+.conv-avatar.tea, .bubble-avatar.tea, .detail-avatar.tea { background: #b07d2b; }
+.conv-avatar.wallet, .bubble-avatar.wallet, .detail-avatar.wallet { background: #3d7fb5; }
+.conv-avatar.system, .bubble-avatar.system, .detail-avatar.system { background: #6c7a87; }
+.conv-main { flex: 1; min-width: 0; }
+.conv-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.conv-title { font-size: 14px; font-weight: 600; color: #1d3a36; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-item.unread .conv-title { font-weight: 800; color: #14524c; }
+.conv-time { flex: none; font-size: 11.5px; color: #93a19e; }
+.conv-line.sub { margin-top: 4px; }
+.conv-snippet { font-size: 12.5px; color: #75847f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.unread-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #d9534f; margin-right: 5px; vertical-align: 1px; }
+.unread-badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #d9534f; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.conv-meta { margin-top: 4px; font-size: 11.5px; color: #9aa8a5; }
+.list-foot { margin: auto 0 0; padding: 10px 14px; line-height: 1.6; border-top: 1px dashed #e2eeeb; flex: none; }
+
+.conv-detail { flex: 1; min-width: 0; background: #fff; border: 1px solid #e3efed; border-radius: 14px; box-shadow: 0 2px 12px rgba(20, 82, 76, .06); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.detail-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #e8f2f0; background: #f8fcfb; flex: none; }
+.detail-avatar { width: 36px; height: 36px; border-radius: 10px; font-size: 14px; }
+.detail-back { display: none; background: #eef7f5; color: #14524c; border: 1px solid #d9eae7; border-radius: 14px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; flex: none; }
+.detail-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.detail-title b { font-size: 15px; color: #123f3a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread { flex: 1; overflow-y: auto; padding: 14px 16px 8px; background: linear-gradient(180deg, #f4faf9 0%, #fbfdfd 100%); }
+.day-sep { text-align: center; font-size: 11.5px; color: #93a19e; margin: 6px 0 12px; }
+.bubble-row { display: flex; gap: 9px; margin-bottom: 14px; align-items: flex-start; }
+.bubble-avatar { width: 32px; height: 32px; border-radius: 10px; font-size: 13px; }
+.bubble { max-width: 82%; background: #fff; border: 1px solid #e2eeec; border-radius: 4px 14px 14px 14px; padding: 10px 13px 8px; box-shadow: 0 2px 8px rgba(20, 82, 76, .05); }
+.b-title { font-size: 13px; font-weight: 700; color: #14524c; margin-bottom: 4px; }
+.b-content { font-size: 13.5px; color: #2f3f3c; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.b-time { font-size: 11px; color: #9aa8a5; margin-top: 5px; text-align: right; }
+.detail-actions { flex: none; padding: 10px 16px 14px; border-top: 1px solid #edf4f3; background: #fff; display: flex; justify-content: center; }
+.action-btn { min-width: 210px; }
+
+.conv-detail.empty { align-items: center; justify-content: center; }
+.detail-empty { text-align: center; color: #8b9a96; font-size: 13px; padding: 60px 10px; }
+.empty-ico { width: 46px; height: 46px; border-radius: 50%; background: #e8f3f1; color: #14524c; font-weight: 700; font-size: 17px; display: flex; align-items: center; justify-content: center; margin: 0 auto 10px; }
+.list-empty { text-align: center; padding: 40px 18px; }
+.list-empty p { margin: 0 0 6px; font-size: 13.5px; color: #5f6f6c; }
+
+@media (max-width: 860px) {
+  .msg-body { padding: 8px; gap: 8px; height: calc(100vh - 54px); }
+  .conv-list, .conv-detail { flex: 1 1 100%; width: 100%; border-radius: 12px; }
+  .msg-page.show-detail .conv-list { display: none; }
+  .msg-page:not(.show-detail) .conv-detail { display: none; }
+  .detail-back { display: inline-flex; align-items: center; }
+  .detail-avatar { display: none; }
+  .bubble { max-width: 86%; }
+}
+</style>

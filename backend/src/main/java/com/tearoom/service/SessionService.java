@@ -71,7 +71,7 @@ public class SessionService {
         event(s.getId(), "CHECKIN", start, null, room.getId(), operatorId(user), "核销开台，计时开始");
         UsageSession saved = enrich(sessionMapper.selectById(s.getId()));
         notificationService.notifyMember(b.getMemberId(), "CHECKIN", "已开台计时",
-                "您在「" + room.getRoomName() + "」已核销开台，计时开始，预计 " + s.getExpectedReleaseTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " 释放。", null);
+                "您在「" + room.getRoomName() + "」已核销开台，计时开始，预计 " + s.getExpectedReleaseTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " 释放。", null, "BOOKING", b.getId());
         return saved;
     }
 
@@ -155,7 +155,7 @@ public class SessionService {
         sessionMapper.updateById(s);
         event(s.getId(), "EXTEND", LocalDateTime.now(), s.getRoomId(), s.getRoomId(), operatorId(user), "续时 " + minutes + " 分钟");
         notificationService.notifyMember(s.getMemberId(), "EXTEND", "续时成功",
-                "您已续时 " + minutes + " 分钟，预计释放时间延至 " + newRelease.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")) + "。", null);
+                "您已续时 " + minutes + " 分钟，预计释放时间延至 " + newRelease.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")) + "。", null, "BOOKING", s.getBookingId());
         UsageSession updated = enrich(sessionMapper.selectById(sessionId));
         Map<String, Object> info = buildExtendInfo(updated);
         Map<String, Object> res = new LinkedHashMap<>();
@@ -244,7 +244,7 @@ public class SessionService {
         Room oldRoomObj = roomMapper.selectById(oldRoomId);
         String oldName = oldRoomObj == null ? "原包厢" : oldRoomObj.getRoomName();
         notificationService.notifyMember(s.getMemberId(), "CHANGE_ROOM", "换厢成功",
-                "已从「" + oldName + "」换至「" + target.getRoomName() + "」，此前已用 " + addedMinutes + " 分钟 / ￥" + addedAmount + " 已结转到新包厢账单，继续计时。", null);
+                "已从「" + oldName + "」换至「" + target.getRoomName() + "」，此前已用 " + addedMinutes + " 分钟 / ￥" + addedAmount + " 已结转到新包厢账单，继续计时。", null, "BOOKING", s.getBookingId());
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("session", enrich(sessionMapper.selectById(sessionId)));
         res.put("transferAddedAmount", addedAmount);
@@ -412,7 +412,7 @@ public class SessionService {
         Room checkoutRoom = roomMapper.selectById(s.getRoomId());
         String roomNameForMsg = checkoutRoom == null ? "包厢" : checkoutRoom.getRoomName();
         notificationService.notifyMember(s.getMemberId(), "CHECKOUT", "结算完成",
-                "您在「" + roomNameForMsg + "」的消费已结算，应付 ￥" + payable + "，账单号 " + bill.getBillNo() + "。", null);
+                "您在「" + roomNameForMsg + "」的消费已结算，应付 ￥" + payable + "，账单号 " + bill.getBillNo() + "。", null, "BOOKING", s.getBookingId());
         logService.log(user, manual.compareTo(BigDecimal.ZERO) > 0 ? "MANUAL_DISCOUNT" : "CHECKOUT", "BILL", bill.getId(),
                 "包厢「" + roomNameForMsg + "」结算：原价 " + original + "，会员折扣 " + discount + "，优惠券 " + couponDiscount
                         + "，人工减免 " + manual + (manual.compareTo(BigDecimal.ZERO) > 0 ? "（原因：" + adjustReason + "）" : "") + "，应付 " + payable + "，账单号 " + bill.getBillNo());

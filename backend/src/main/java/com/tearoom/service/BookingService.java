@@ -126,7 +126,7 @@ public class BookingService {
         java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
         notificationService.notifyMember(memberId, "BOOKING", "订厢成功，待支付",
                 "您已预订「" + room.getRoomName() + "」，时段 " + start.format(fmt) + " ~ " + end.format(fmt)
-                        + "，应付 ￥" + b.getTotalAmount() + "，入场码 " + b.getEntryCode() + "，请尽快完成支付。", null);
+                        + "，应付 ￥" + b.getTotalAmount() + "，入场码 " + b.getEntryCode() + "，请尽快完成支付。", null, "BOOKING", b.getId());
         return saved;
     }
 
@@ -163,7 +163,7 @@ public class BookingService {
         bookingMapper.updateById(b);
         Booking enriched = enrichOne(b);
         notificationService.notifyMember(b.getMemberId(), "PAID", "订厢支付成功",
-                "您预订的「" + enriched.getRoomName() + "」已支付 ￥" + b.getPaidAmount() + "，入场码 " + b.getEntryCode() + "，请准时到店核销。", null);
+                "您预订的「" + enriched.getRoomName() + "」已支付 ￥" + b.getPaidAmount() + "，入场码 " + b.getEntryCode() + "，请准时到店核销。", null, "BOOKING", b.getId());
         return enriched;
     }
 
@@ -191,7 +191,7 @@ public class BookingService {
         bookingMapper.updateById(b);
         Booking enriched = enrichOne(b);
         notificationService.notifyMember(b.getMemberId(), "CANCEL", "订厢已取消",
-                "您预订的「" + enriched.getRoomName() + "」已取消" + (refund.compareTo(BigDecimal.ZERO) > 0 ? "，退款 ￥" + refund + " 已按规则处理" : "") + "。", null);
+                "您预订的「" + enriched.getRoomName() + "」已取消" + (refund.compareTo(BigDecimal.ZERO) > 0 ? "，退款 ￥" + refund + " 已按规则处理" : "") + "。", null, "BOOKING", b.getId());
         logService.log(user, "CANCEL_BOOKING", "BOOKING", b.getId(), "取消订厢「" + enriched.getRoomName() + "」，已付 " + paid + "，退款 " + refund + "，原因：" + b.getCancelReason());
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("refundAmount", refund);
@@ -283,7 +283,7 @@ public class BookingService {
         logService.log(user, "RESCHEDULE", "BOOKING", b.getId(),
                 "改约至「" + room.getRoomName() + "」" + start.format(fmt) + " ~ " + end.format(fmt) + "，原金额 " + oldTotal + "，新金额 " + newTotal + "；" + diffMsg);
         notificationService.notifyMember(b.getMemberId(), "RESCHEDULE", "改约成功",
-                "您已改约至「" + room.getRoomName() + "」" + start.format(fmt) + " ~ " + end.format(fmt) + "，应付 ￥" + newTotal + "（" + diffMsg + "）。", null);
+                "您已改约至「" + room.getRoomName() + "」" + start.format(fmt) + " ~ " + end.format(fmt) + "，应付 ￥" + newTotal + "（" + diffMsg + "）。", null, "BOOKING", b.getId());
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("booking", enriched);
         res.put("newTotal", newTotal);

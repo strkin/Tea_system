@@ -17,6 +17,10 @@ public class Notification {
     private Long receiverId;
     private String type;
     private String refKey;
+    /** 会话归属的业务类型：BOOKING 订厢 / TEA 存茶 / WALLET 账户 */
+    private String bizType;
+    /** 业务对象主键，与 bizType 一起决定消息归属哪个会话 */
+    private Long bizId;
     private String title;
     private String content;
     private Integer readFlag;

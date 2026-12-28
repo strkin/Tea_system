@@ -2,6 +2,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import Login from './views/Login.vue'
 import Admin from './views/Admin.vue'
 import Customer from './views/Customer.vue'
+import Messages from './views/Messages.vue'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -9,7 +10,9 @@ const router = createRouter({
     { path: '/', redirect: '/login' },
     { path: '/login', component: Login },
     { path: '/admin', component: Admin, meta: { role: 'STAFF' } },
-    { path: '/customer', component: Customer, meta: { role: 'CUSTOMER' } }
+    { path: '/admin/messages', component: Messages, meta: { role: 'STAFF' } },
+    { path: '/customer', component: Customer, meta: { role: 'CUSTOMER' } },
+    { path: '/customer/messages', component: Messages, meta: { role: 'CUSTOMER' } }
   ]
 })
 

@@ -19,6 +19,7 @@
             <div class="hello-sub">{{ member.phone }} · {{ member.memberLevel }} 级会员 · {{ (Number(member.discountRate) * 10).toFixed(1) }} 折</div>
           </div>
           <div class="wallet-btns">
+            <el-button size="small" type="primary" round class="recharge-btn" @click="openRecharge">充值</el-button>
             <el-button size="small" round @click="openMyCoupons">优惠券</el-button>
             <el-button size="small" round @click="openMyTxns">余额流水</el-button>
           </div>
@@ -123,10 +124,17 @@
       <!-- 我的存茶 -->
       <section v-show="tab === 'tea'" class="tab-panel">
         <div class="card">
-          <div class="card-title">我的存茶 <el-button size="small" round @click="loadTea">刷新</el-button></div>
+          <div class="card-title">
+            <span>我的存茶 <span class="muted" style="font-weight:400">共 {{ myTea.length }} 罐</span></span>
+            <span class="title-btns">
+              <el-button size="small" type="primary" round @click="openStoreTea">+ 寄存茶叶</el-button>
+              <el-button size="small" round @click="loadTea">刷新</el-button>
+            </span>
+          </div>
           <div v-if="!myTea.length" class="empty-box">
             <p>还没有寄存茶叶</p>
-            <span class="muted">到店后可让店员帮您登记寄存</span>
+            <span class="muted">在线登记后自动分配罐号，到店把茶叶交给店员贴签即可</span>
+            <div style="margin-top:12px"><el-button type="primary" round @click="openStoreTea">立即寄存</el-button></div>
           </div>
           <div v-for="t in myTea" :key="t.id" class="tea-item">
             <div class="tea-head">
@@ -259,13 +267,93 @@
       </el-table>
     </el-dialog>
 
+    <!-- 自助充值 -->
+    <el-dialog v-model="rechargeVisible" title="账户充值" width="480px" align-center>
+      <div class="recharge-top" v-if="member">
+        <span>当前本金余额 <b>￥{{ Number(member.principalBalance).toFixed(2) }}</b></span>
+        <span>赠送余额 <b>￥{{ Number(member.giftBalance).toFixed(2) }}</b></span>
+      </div>
+      <div class="pkg-grid">
+        <button v-for="p in rechargePackages" :key="p.amount" type="button" class="pkg-card"
+          :class="{ active: Number(rechargeForm.amount) === Number(p.amount) }" @click="rechargeForm.amount = String(Number(p.amount))">
+          <span class="pkg-tag" v-if="p.tag">{{ p.tag }}</span>
+          <span class="pkg-amount">￥{{ Number(p.amount) }}</span>
+          <span class="pkg-gift">{{ Number(p.gift) > 0 ? '赠 ￥' + Number(p.gift) : '无赠送' }}</span>
+        </button>
+      </div>
+      <div class="field-block mt12">
+        <label>或输入自定义金额（元）</label>
+        <el-input v-model="rechargeForm.amount" placeholder="请输入充值金额，最低 1 元" inputmode="decimal" />
+      </div>
+      <div class="field-block mt12">
+        <label>支付方式</label>
+        <el-radio-group v-model="rechargeForm.payMethod" class="pay-group">
+          <el-radio value="ONLINE" border>在线支付（演示模拟）</el-radio>
+        </el-radio-group>
+      </div>
+      <div class="recharge-sum">
+        <span>应付 <b>￥{{ rechargeAmount }}</b></span>
+        <span>到账 <b>￥{{ rechargeTotal }}</b><span class="muted" v-if="rechargeGift > 0">（含赠送 ￥{{ rechargeGift }}）</span></span>
+      </div>
+      <p class="muted mt8">赠送金额有效期 12 个月；充值送活动：充 200 送 20、充 500 送 50、充 1000 送 120、充 2000 送 300，其他金额无赠送。</p>
+      <template #footer>
+        <el-button round @click="rechargeVisible = false">取消</el-button>
+        <el-button type="primary" round :loading="recharging" @click="doRecharge">确认充值</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 自助寄存茶叶 -->
+    <el-dialog v-model="storeTeaVisible" title="寄存茶叶" width="500px" align-center>
+      <div class="tea-form">
+        <div class="field-block">
+          <label>茶叶名称</label>
+          <el-input v-model="storeTeaForm.teaName" placeholder="如 武夷水仙" maxlength="30" show-word-limit />
+        </div>
+        <div class="field-block">
+          <label>品类</label>
+          <el-select v-model="storeTeaForm.category" filterable allow-create default-first-option placeholder="选择或输入品类" style="width:100%">
+            <el-option v-for="c in teaCategories" :key="c" :label="c" :value="c" />
+          </el-select>
+        </div>
+        <div class="field-block">
+          <label>重量（克）</label>
+          <el-input v-model="storeTeaForm.totalGrams" placeholder="如 100" inputmode="decimal" />
+        </div>
+        <div class="field-block">
+          <label>寄存日期</label>
+          <el-date-picker v-model="storeTeaForm.storageDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD"
+            :clearable="false" placeholder="选择日期" style="width:100%" />
+        </div>
+        <div class="field-block">
+          <label>保质期</label>
+          <el-select v-model="storeTeaForm.shelfPreset" style="width:100%">
+            <el-option :value="180" label="180 天（约半年）" />
+            <el-option :value="365" label="365 天（一年）" />
+            <el-option :value="730" label="730 天（两年）" />
+            <el-option :value="0" label="自定义天数" />
+          </el-select>
+          <el-input v-if="storeTeaForm.shelfPreset === 0" v-model="storeTeaForm.shelfCustom"
+            placeholder="请输入保质期天数（1~3650）" style="margin-top:8px" inputmode="numeric" />
+        </div>
+        <div class="field-block">
+          <label>备注</label>
+          <el-input v-model="storeTeaForm.remark" placeholder="选填，如 冲泡建议" maxlength="100" />
+        </div>
+        <div class="hint-box">提交后系统自动分配罐号并计算到期日期，到期前 30 天会发消息提醒您取用或续存。</div>
+      </div>
+      <template #footer>
+        <el-button round @click="storeTeaVisible = false">取消</el-button>
+        <el-button type="primary" round :loading="storingTea" @click="doStoreTea">确认寄存</el-button>
+      </template>
+    </el-dialog>
+
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
 
 <script setup>
-import { reactive, ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { reactive, ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import BillDialog from '../components/BillDialog.vue'
@@ -276,6 +364,7 @@ import DateTimeRange from '../components/DateTimeRange.vue'
 import { defaultRange, nowStr, parseLocal } from '../utils/datetime'
 
 const router = useRouter()
+const route = useRoute()
 const tab = ref('book')
 const member = ref(null)
 const range = ref(defaultRange(2))
@@ -445,12 +534,103 @@ async function doReschedule() {
 const usagesVisible = ref(false), usageTarget = ref(null), usageList = ref([])
 async function openTeaUsages(t) { usageTarget.value = t; usageList.value = await api.get(`/tea/${t.id}/usages`); usagesVisible.value = true }
 
+// ---- 自助充值 ----
+const rechargeVisible = ref(false), recharging = ref(false)
+const rechargePackages = ref([
+  { amount: '200.00', gift: '20.00', tag: '' },
+  { amount: '500.00', gift: '50.00', tag: '热门' },
+  { amount: '1000.00', gift: '120.00', tag: '超值' },
+  { amount: '2000.00', gift: '300.00', tag: '尊享' }
+])
+const rechargeForm = reactive({ amount: '', payMethod: 'ONLINE' })
+const rechargeNum = computed(() => { const n = Number(rechargeForm.amount); return Number.isFinite(n) && n > 0 ? n : 0 })
+const rechargeAmount = computed(() => rechargeNum.value.toFixed(2))
+const rechargeGift = computed(() => {
+  const n = rechargeNum.value
+  const hit = rechargePackages.value.find(p => Number(p.amount) === n)
+  return hit ? Number(hit.gift) : 0
+})
+const rechargeTotal = computed(() => (rechargeNum.value + rechargeGift.value).toFixed(2))
+async function loadPackages() {
+  try {
+    const list = await api.get('/members/recharge-packages')
+    if (Array.isArray(list) && list.length) rechargePackages.value = list
+  } catch (e) {}
+}
+async function openRecharge() {
+  await loadPackages()
+  rechargeForm.amount = ''
+  rechargeForm.payMethod = 'ONLINE'
+  rechargeVisible.value = true
+}
+async function doRecharge() {
+  const raw = String(rechargeForm.amount).trim()
+  const n = Number(raw)
+  if (!raw || !Number.isFinite(n) || n <= 0) return ElMessage.warning('请输入正确的充值金额')
+  if (n < 1) return ElMessage.warning('单笔充值金额不能低于 1 元')
+  if (raw.includes('.') && raw.split('.')[1].length > 2) return ElMessage.warning('充值金额最多保留两位小数')
+  if (n > 20000) return ElMessage.warning('单笔充值金额不能超过 20000 元')
+  recharging.value = true
+  try {
+    const res = await api.post('/members/me/recharge', { amount: n, payMethod: rechargeForm.payMethod })
+    member.value = res
+    ElMessage.success(rechargeGift.value > 0
+      ? `充值成功！到账 ￥${rechargeTotal.value}（含赠送 ￥${rechargeGift.value}）`
+      : `充值成功！到账 ￥${rechargeAmount.value}`)
+    rechargeVisible.value = false
+    await loadMember()
+  } finally {
+    recharging.value = false
+  }
+}
+
+// ---- 自助寄存茶叶 ----
+const teaCategories = ['绿茶', '红茶', '乌龙茶', '白茶', '黑茶', '黄茶', '花茶', '普洱']
+const storeTeaVisible = ref(false), storingTea = ref(false)
+const storeTeaForm = reactive({ teaName: '', category: '', totalGrams: '', storageDate: '', shelfPreset: 180, shelfCustom: '', remark: '' })
+function todayStr() {
+  const d = new Date(); const p = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+function openStoreTea() {
+  Object.assign(storeTeaForm, { teaName: '', category: '', totalGrams: '', storageDate: todayStr(), shelfPreset: 180, shelfCustom: '', remark: '' })
+  storeTeaVisible.value = true
+}
+async function doStoreTea() {
+  if (!storeTeaForm.teaName.trim()) return ElMessage.warning('请填写茶叶名称')
+  if (!storeTeaForm.category) return ElMessage.warning('请选择或填写茶叶品类')
+  const grams = Number(storeTeaForm.totalGrams)
+  if (!Number.isFinite(grams) || grams <= 0) return ElMessage.warning('请输入正确的重量（克）')
+  const shelf = storeTeaForm.shelfPreset === 0 ? Number(storeTeaForm.shelfCustom) : storeTeaForm.shelfPreset
+  if (!Number.isFinite(shelf) || shelf <= 0) return ElMessage.warning('请输入正确的保质期天数')
+  storingTea.value = true
+  try {
+    const res = await api.post('/tea', {
+      teaName: storeTeaForm.teaName.trim(), category: storeTeaForm.category,
+      totalGrams: grams, storageDate: storeTeaForm.storageDate, shelfLifeDays: shelf, remark: storeTeaForm.remark
+    })
+    ElMessage.success(`寄存成功！罐号 ${res.canNo}，到期日期 ${res.expireDate}`)
+    storeTeaVisible.value = false
+    tab.value = 'tea'
+    await loadTea()
+  } finally {
+    storingTea.value = false
+  }
+}
+
+function applyRouteQuery(q) {
+  if (q && q.tab && ['book', 'orders', 'tea'].includes(String(q.tab))) switchTab(String(q.tab))
+  if (q && String(q.recharge) === '1') openRecharge()
+}
+
 function logout() { localStorage.clear(); router.push('/login') }
 
 onMounted(() => {
-  loadAll(); loadRooms(); loadCoupons(); loadTea()
+  loadAll(); loadRooms(); loadCoupons(); loadTea(); loadPackages()
+  applyRouteQuery(route.query)
   tickTimer = setInterval(() => { nowTick.value = Date.now() }, 30000)
 })
+watch(() => route.query, q => { applyRouteQuery(q) })
 onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 </script>
 
@@ -561,5 +741,26 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
   .cust-nav button { font-size: 12.5px; padding: 8px 2px; }
   .nav-dot { right: calc(50% - 42px); }
   .session-actions .el-button, .order-actions .el-button { flex: 1 1 auto; }
+}
+.title-btns { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.title-btns .el-button + .el-button, .wallet-btns .el-button + .el-button { margin-left: 0; }
+.recharge-btn { font-weight: 700; }
+.recharge-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #f4faf9; border: 1px solid #e0eeeb; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; color: #5f6f6c; margin-bottom: 12px; }
+.recharge-top b { color: #14524c; font-size: 14px; }
+.pkg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pkg-card { position: relative; border: 1.5px solid #dcebe8; background: #fbfdfd; border-radius: 12px; padding: 16px 4px 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: all .15s; font-family: inherit; }
+.pkg-card:hover { border-color: #2f7a71; }
+.pkg-card.active { border-color: #14524c; background: #eaf5f3; box-shadow: 0 4px 12px rgba(20, 82, 76, .14); }
+.pkg-tag { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: #d98b2b; color: #fff; font-size: 10px; padding: 1px 7px; border-radius: 8px; white-space: nowrap; }
+.pkg-amount { font-size: 18px; font-weight: 800; color: #14524c; }
+.pkg-gift { font-size: 11.5px; color: #b07d2b; }
+.recharge-sum { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; background: #f6fbfa; border: 1px dashed #cfe2de; border-radius: 10px; padding: 9px 12px; font-size: 13px; color: #4a5f5b; }
+.recharge-sum b { color: #14524c; font-size: 16px; }
+.tea-form { display: flex; flex-direction: column; gap: 11px; }
+.hint-box { font-size: 12px; color: #6b7a77; background: #f4faf9; border: 1px solid #e0eeeb; border-radius: 9px; padding: 8px 10px; line-height: 1.6; }
+@media (max-width: 480px) {
+  .pkg-grid { grid-template-columns: repeat(2, 1fr); }
+  .wallet-btns { width: 100%; }
+  .wallet-btns .el-button { flex: 1 1 auto; }
 }
 </style>

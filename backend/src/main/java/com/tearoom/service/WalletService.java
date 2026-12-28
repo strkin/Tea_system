@@ -14,7 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Service
@@ -55,15 +58,55 @@ public class WalletService {
         Member m = requireMember(memberId);
         BigDecimal newPrincipal = nz(m.getPrincipalBalance()).add(amount);
         BigDecimal newGift = nz(m.getGiftBalance()).add(gift);
+        int months = giftMonths == null || giftMonths <= 0 ? 12 : giftMonths;
         m.setPrincipalBalance(newPrincipal);
         m.setGiftBalance(newGift);
         if (gift.compareTo(ZERO) > 0) {
-            int months = giftMonths == null || giftMonths <= 0 ? 12 : giftMonths;
             m.setGiftExpireAt(LocalDateTime.now().plusMonths(months));
         }
         memberMapper.updateById(m);
         saveTxn(m, 1, amount, gift, null, null, operatorId, "储值充值" + (gift.compareTo(ZERO) > 0 ? "，赠送 " + gift : ""));
+        notificationService.notifyMember(memberId, "RECHARGE", "充值到账",
+                "您的账户已充值 ￥" + amount + (gift.compareTo(ZERO) > 0 ? "，赠送 ￥" + gift + "（有效期 " + months + " 个月）" : "")
+                        + "，当前本金余额 ￥" + newPrincipal + "，赠送余额 ￥" + newGift + "。", null, "WALLET", memberId);
         return m;
+    }
+
+    /** 充值赠送规则：固定档位才有赠送，由服务端判定，不信任前端传入 */
+    public static BigDecimal giftOf(BigDecimal amount) {
+        if (amount == null) return ZERO;
+        BigDecimal a = amount.setScale(2, RoundingMode.HALF_UP);
+        if (a.compareTo(new BigDecimal("200")) == 0) return new BigDecimal("20.00");
+        if (a.compareTo(new BigDecimal("500")) == 0) return new BigDecimal("50.00");
+        if (a.compareTo(new BigDecimal("1000")) == 0) return new BigDecimal("120.00");
+        if (a.compareTo(new BigDecimal("2000")) == 0) return new BigDecimal("300.00");
+        return ZERO;
+    }
+
+    public static List<Map<String, Object>> rechargePackages() {
+        String[][] defs = {{"200", "20.00", ""}, {"500", "50.00", "热门"}, {"1000", "120.00", "超值"}, {"2000", "300.00", "尊享"}};
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (String[] d : defs) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("amount", new BigDecimal(d[0]).setScale(2, RoundingMode.HALF_UP));
+            m.put("gift", new BigDecimal(d[1]));
+            m.put("tag", d[2]);
+            list.add(m);
+        }
+        return list;
+    }
+
+    /** 顾客自助充值：金额由顾客输入，赠送金额由服务端按档位规则计算 */
+    @Transactional
+    public Member selfRecharge(Long memberId, BigDecimal amount) {
+        if (memberId == null) throw new BizException("当前账号不是会员");
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) throw new BizException("请输入大于 0 的充值金额");
+        if (amount.stripTrailingZeros().scale() > 2) throw new BizException("充值金额最多保留两位小数");
+        amount = amount.setScale(2, RoundingMode.HALF_UP);
+        if (amount.compareTo(new BigDecimal("1")) < 0) throw new BizException("单笔充值金额不能低于 1 元");
+        if (amount.compareTo(new BigDecimal("20000")) > 0) throw new BizException("单笔充值金额不能超过 20000 元");
+        BigDecimal gift = giftOf(amount);
+        return recharge(memberId, amount, gift, 12, null);
     }
 
     /**
@@ -82,7 +125,7 @@ public class WalletService {
         BigDecimal principal = nz(m.getPrincipalBalance());
         if (principal.compareTo(remain) < 0) {
             notificationService.notifyMember(memberId, "BALANCE_LOW", "储值余额不足",
-                    "您当前储值余额不足以支付本次 ￥" + amount + " 的费用（本金 " + principal + "，可用赠送 " + availableGift + "），请先充值或选择在线支付。", null);
+                    "您当前储值余额不足以支付本次 ￥" + amount + " 的费用（本金 " + principal + "，可用赠送 " + availableGift + "），请先充值或选择在线支付。", null, "WALLET", memberId);
             throw new BizException("储值余额不足（本金 " + principal + "，可用赠送 " + availableGift + "），请先充值或选择在线支付");
         }
         BigDecimal newPrincipal = principal.subtract(remain);

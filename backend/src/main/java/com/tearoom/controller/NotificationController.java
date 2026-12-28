@@ -25,6 +25,18 @@ public class NotificationController {
         return Result.ok(notificationService.list(AuthContext.get()));
     }
 
+    /** 会话列表：同一订厢单 / 同一罐存茶 / 账户相关消息聚合为一个会话 */
+    @GetMapping("/conversations")
+    public Result<List<Map<String, Object>>> conversations() {
+        return Result.ok(notificationService.conversations(AuthContext.get()));
+    }
+
+    /** 会话详情：返回该会话的全部消息，并自动标为已读 */
+    @GetMapping("/conversation")
+    public Result<Map<String, Object>> conversation(@RequestParam String bizType, @RequestParam Long bizId) {
+        return Result.ok(notificationService.conversation(AuthContext.get(), bizType, bizId));
+    }
+
     @GetMapping("/unread-count")
     public Result<Map<String, Object>> unreadCount() {
         Map<String, Object> res = new LinkedHashMap<>();

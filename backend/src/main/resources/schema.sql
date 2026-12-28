@@ -238,12 +238,15 @@ CREATE TABLE IF NOT EXISTS t_notification (
   receiver_id BIGINT NOT NULL DEFAULT 0 COMMENT '会员ID；员工通知固定为 0 表示全体员工',
   type VARCHAR(30) NOT NULL COMMENT '通知类型',
   ref_key VARCHAR(80) NULL COMMENT '去重键，定时任务同一事件只通知一次',
+  biz_type VARCHAR(20) NULL COMMENT '会话业务类型：BOOKING 订厢 / TEA 存茶 / WALLET 账户',
+  biz_id BIGINT NULL COMMENT '会话业务对象主键',
   title VARCHAR(80) NOT NULL,
   content VARCHAR(500) NOT NULL,
   read_flag TINYINT NOT NULL DEFAULT 0 COMMENT '0未读 1已读',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uk_notify_dedupe (type, ref_key),
-  KEY idx_notify_receiver (receiver_type, receiver_id, read_flag)
+  KEY idx_notify_receiver (receiver_type, receiver_id, read_flag),
+  KEY idx_notify_biz (biz_type, biz_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='站内消息通知表';
 
 CREATE TABLE IF NOT EXISTS t_coupon (

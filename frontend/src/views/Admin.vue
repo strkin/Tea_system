@@ -584,7 +584,7 @@
 
 <script setup>
 import { reactive, ref, computed, nextTick, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import api from '../api'
@@ -594,12 +594,13 @@ import DateTimeRange from '../components/DateTimeRange.vue'
 import DateTimeField from '../components/DateTimeField.vue'
 
 const router = useRouter()
+const route = useRoute()
 const userName = localStorage.getItem('tea_name') || ''
 const role = localStorage.getItem('tea_role') || ''
 const roleName = role === 'STORE_MANAGER' ? '店长' : '店员'
 const canManage = role === 'STORE_MANAGER'
 
-const tab = ref('ops')
+const tab = ref(['ops', 'rooms', 'members', 'tea', 'stats'].includes(String(route.query.tab)) ? String(route.query.tab) : 'ops')
 const rooms = ref([]), members = ref([]), bookings = ref([]), sessions = ref([]), bills = ref([]), teaList = ref([])
 const nowStr = (offset = 0) => {
   const d = new Date(Date.now() + offset * 60000)
@@ -617,6 +618,7 @@ async function loadBase() {
   } catch (e) { /* handled */ }
 }
 loadBase()
+if (tab.value === 'stats') nextTick(loadStats)
 
 const opsSummary = computed(() => {
   const d = new Date(); const p = n => String(n).padStart(2, '0')

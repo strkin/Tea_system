@@ -71,7 +71,7 @@ public class NotifyScheduler {
             String roomName = room == null ? "包厢" : room.getRoomName();
             boolean ok = notificationService.notifyOnce("MEMBER", b.getMemberId(), "NO_SHOW", "订厢已爽约",
                     "您预订的「" + roomName + "」超过开场保留时间（30 分钟）仍未到店核销，订单已标记为爽约并释放包厢，已付费用按退改规则不予退还。",
-                    "noshow_" + b.getId());
+                    "noshow_" + b.getId(), "BOOKING", b.getId());
             if (ok) added++;
         }
         return added;
@@ -89,7 +89,7 @@ public class NotifyScheduler {
             String roomName = room == null ? "包厢" : room.getRoomName();
             String content = "您预订的「" + roomName + "」将于 " + b.getStartTime().format(HM)
                     + " 开场，请准时到店，入场码：" + b.getEntryCode() + "。";
-            boolean ok = notificationService.notifyOnce("MEMBER", b.getMemberId(), "START_REMIND", "开场提醒", content, "start_" + b.getId());
+            boolean ok = notificationService.notifyOnce("MEMBER", b.getMemberId(), "START_REMIND", "开场提醒", content, "start_" + b.getId(), "BOOKING", b.getId());
             if (ok) added++;
         }
         return added;
@@ -112,9 +112,9 @@ public class NotifyScheduler {
             String time = s.getExpectedReleaseTime().format(HM);
             String stamp = s.getId() + "_" + s.getExpectedReleaseTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmm"));
             boolean a = notificationService.notifyOnce("MEMBER", s.getMemberId(), "RELEASE_REMIND", "释放提醒",
-                    "您在「" + roomName + "」的使用时间预计 " + time + " 到点，如需继续使用请及时续时，否则超时将按规则计费。", "release_m_" + stamp);
+                    "您在「" + roomName + "」的使用时间预计 " + time + " 到点，如需继续使用请及时续时，否则超时将按规则计费。", "release_m_" + stamp, "BOOKING", s.getBookingId());
             boolean b = notificationService.notifyOnce("STAFF", 0L, "RELEASE_REMIND", "释放提醒",
-                    "顾客「" + memberName + "」的「" + roomName + "」预计 " + time + " 释放，请留意续时或退厢。", "release_s_" + stamp);
+                    "顾客「" + memberName + "」的「" + roomName + "」预计 " + time + " 释放，请留意续时或退厢。", "release_s_" + stamp, "BOOKING", s.getBookingId());
             if (a) added++;
             if (b) added++;
         }
@@ -145,9 +145,9 @@ public class NotifyScheduler {
             String roomName = room == null ? "包厢" : room.getRoomName();
             String memberName = m == null ? "顾客" : m.getNickname();
             boolean a = notificationService.notifyOnce("MEMBER", s.getMemberId(), "OVERTIME", "超时提醒",
-                    "您在「" + roomName + "」的预订时间已到，当前已按超时计费，请尽快办理续时或退厢结算。", "overtime_m_" + s.getId());
+                    "您在「" + roomName + "」的预订时间已到，当前已按超时计费，请尽快办理续时或退厢结算。", "overtime_m_" + s.getId(), "BOOKING", s.getBookingId());
             boolean b = notificationService.notifyOnce("STAFF", 0L, "OVERTIME", "超时占用提醒",
-                    "顾客「" + memberName + "」在「" + roomName + "」已超过预计释放时间，请及时处理。", "overtime_s_" + s.getId());
+                    "顾客「" + memberName + "」在「" + roomName + "」已超过预计释放时间，请及时处理。", "overtime_s_" + s.getId(), "BOOKING", s.getBookingId());
             if (a) added++;
             if (b) added++;
         }
@@ -167,7 +167,7 @@ public class NotifyScheduler {
             String content = "您寄存的「" + t.getTeaName() + "」（罐号 " + t.getCanNo() + "）到期日期为 " + t.getExpireDate()
                     + (days < 0 ? "，已过期 " + Math.abs(days) + " 天" : "，还剩 " + days + " 天")
                     + "，当前剩余 " + t.getRemainingGrams() + " 克，请及时到店取用或办理续存。";
-            boolean ok = notificationService.notifyOnce("MEMBER", t.getMemberId(), "TEA_EXPIRE", title, content, "tea_" + t.getId() + "_" + today);
+            boolean ok = notificationService.notifyOnce("MEMBER", t.getMemberId(), "TEA_EXPIRE", title, content, "tea_" + t.getId() + "_" + today, "TEA", t.getId());
             if (ok) added++;
         }
         return added;

@@ -31,10 +31,10 @@ public class TeaController {
         return Result.ok(teaService.reminders(AuthContext.get()));
     }
 
+    /** 寄存茶叶：员工可为任意会员登记，顾客只能为自己自助寄存 */
     @PostMapping
     public Result<TeaStorage> add(@RequestBody Map<String, Object> body) {
-        requireStaff();
-        return Result.ok(teaService.add(body, AuthContext.get().id()));
+        return Result.ok(teaService.add(body, AuthContext.get()));
     }
 
     @PostMapping("/{id}/consume")
