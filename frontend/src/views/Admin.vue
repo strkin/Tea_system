@@ -159,6 +159,24 @@
               </el-table-column>
             </el-table>
           </div>
+
+          <div class="card" v-if="canManage">
+            <div class="card-title">运营规则 <span class="muted">保存后立即生效：待支付超时、退改档位、提醒提前量与爽约限制</span></div>
+            <div class="rules-grid">
+              <div v-for="cfg in configs" :key="cfg.cfgKey" class="rule-item">
+                <label>{{ cfg.cfgName }}</label>
+                <div class="rule-input">
+                  <el-input-number v-model="cfg._val" :min="cfg.minValue" :max="cfg.maxValue" :step="1" controls-position="right" style="width:118px" />
+                  <span class="muted">{{ cfg.cfgUnit }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="flex" style="margin-top:14px">
+              <el-button type="primary" @click="saveConfigs">保存规则</el-button>
+              <el-button @click="loadConfigs">还原</el-button>
+              <span class="muted">全额退款需早于开场 N 小时；早于半额档时间按指定比例退款；待支付超过 N 分钟自动取消并释放时段；爽约达到限制次数将禁止预订 N 天（次数填 0 表示不限制）。</span>
+            </div>
+          </div>
         </el-tab-pane>
 
         <!-- ================= 会员与储值 ================= -->
@@ -172,14 +190,27 @@
               <el-table-column label="折扣" width="80">
                 <template #default="{ row }">{{ (Number(row.discountRate) * 10).toFixed(1) }} 折</template>
               </el-table-column>
+              <el-table-column label="爽约次数" width="86" align="center">
+                <template #default="{ row }">
+                  <span :style="{ color: (row.noShowCount || 0) > 0 ? '#c74a4a' : '#7a8885', fontWeight: (row.noShowCount || 0) > 0 ? 700 : 400 }">{{ row.noShowCount || 0 }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="预订状态" width="150">
+                <template #default="{ row }">
+                  <el-tag size="small" v-if="row.blacklistUntil && isFuture(row.blacklistUntil)" type="danger">受限至 {{ row.blacklistUntil.slice(5, 16) }}</el-tag>
+                  <el-tag size="small" v-else type="success">正常</el-tag>
+                </template>
+              </el-table-column>
               <el-table-column label="本金余额" prop="principalBalance" width="100" align="right" />
               <el-table-column label="赠送余额" prop="giftBalance" width="100" align="right" />
               <el-table-column label="赠送有效期" prop="giftExpireAt" width="160" />
-              <el-table-column label="操作" min-width="170">
+              <el-table-column label="操作" min-width="270">
                 <template #default="{ row }">
                   <el-button size="small" type="primary" @click="openRecharge(row)">充值</el-button>
                   <el-button size="small" @click="openMemberTxns(row)">流水</el-button>
                   <el-button size="small" @click="openCoupon(row)">发券</el-button>
+                  <el-button v-if="canManage && ((row.noShowCount || 0) > 0 || (row.blacklistUntil && isFuture(row.blacklistUntil)))"
+                    size="small" type="warning" plain @click="resetCredit(row)">解除限制</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -602,6 +633,7 @@ const canManage = role === 'STORE_MANAGER'
 
 const tab = ref(['ops', 'rooms', 'members', 'tea', 'stats'].includes(String(route.query.tab)) ? String(route.query.tab) : 'ops')
 const rooms = ref([]), members = ref([]), bookings = ref([]), sessions = ref([]), bills = ref([]), teaList = ref([])
+const configs = ref([])
 const nowStr = (offset = 0) => {
   const d = new Date(Date.now() + offset * 60000)
   const p = n => String(n).padStart(2, '0')
@@ -619,6 +651,7 @@ async function loadBase() {
 }
 loadBase()
 if (tab.value === 'stats') nextTick(loadStats)
+if (tab.value === 'rooms' && canManage) loadConfigs()
 
 const opsSummary = computed(() => {
   const d = new Date(); const p = n => String(n).padStart(2, '0')
@@ -635,11 +668,35 @@ const opsSummary = computed(() => {
 function logout() { localStorage.clear(); router.push('/login') }
 async function runNotifyTasks() {
   const r = await api.post('/notifications/run-tasks')
-  ElMessage.success(`检查完成：开场提醒 ${r.startRemind} 条、释放提醒 ${r.releaseRemind} 条、超时 ${r.overtime} 条、存茶临期 ${r.teaExpire} 条、爽约 ${r.noShow} 条`)
+  ElMessage.success(`检查完成：待支付超时取消 ${r.payTimeout} 条、开场提醒 ${r.startRemind} 条、释放提醒 ${r.releaseRemind} 条、超时 ${r.overtime} 条、存茶临期 ${r.teaExpire} 条、爽约 ${r.noShow} 条`)
+}
+const isFuture = s => !!s && new Date(String(s).replace(' ', 'T')).getTime() > Date.now()
+async function loadConfigs() {
+  try {
+    const list = await api.get('/config')
+    configs.value = (list || []).map(c => ({ ...c, _val: Number(c.cfgValue) }))
+  } catch (e) { configs.value = [] }
+}
+async function saveConfigs() {
+  if (!configs.value.length) return
+  const body = {}
+  configs.value.forEach(c => { body[c.cfgKey] = String(c._val) })
+  try {
+    const list = await api.put('/config', body)
+    configs.value = (list || []).map(c => ({ ...c, _val: Number(c.cfgValue) }))
+    ElMessage.success('运营规则已保存，立即生效')
+  } catch (e) { await loadConfigs() }
+}
+async function resetCredit(row) {
+  await ElMessageBox.confirm(`确认解除会员「${row.nickname}」的预订限制并清零爽约次数？`, '解除限制', { type: 'warning' })
+  await api.post(`/members/${row.id}/reset-credit`)
+  ElMessage.success('已解除限制并清零爽约次数')
+  await loadBase()
 }
 function onTabChange(name) {
   if (name === 'stats') nextTick(loadStats)
   else if (name === 'ops') loadBase()
+  else if (name === 'rooms' && canManage) loadConfigs()
 }
 
 const roomStatus = s => ({ 0: '空闲', 1: '订厢锁定', 2: '在用', 3: '维护中' }[s] || '—')
@@ -938,6 +995,10 @@ onBeforeUnmount(() => { chartInstances.forEach(c => c && c.dispose()); chartInst
 
 <style scoped>
 .sub-title { margin: 0 0 8px; font-size: 13px; color: #14524c; }
+.rules-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 18px; }
+.rule-item { display: flex; flex-direction: column; gap: 5px; }
+.rule-item > label { font-size: 12px; color: #6b7a77; font-weight: 600; }
+.rule-input { display: flex; align-items: center; gap: 6px; }
 .book-form { display: grid; grid-template-columns: 220px 200px 1fr; gap: 12px; align-items: end; }
 .bf-item { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .bf-item.full { grid-column: 1 / -1; }

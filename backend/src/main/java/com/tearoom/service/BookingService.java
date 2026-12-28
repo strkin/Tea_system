@@ -31,6 +31,7 @@ public class BookingService {
     private final SeatLockService seatLockService;
     private final NotificationService notificationService;
     private final OperationLogService logService;
+    private final SysConfigService sysConfigService;
 
     public Map<String, Object> quote(Long roomId, LocalDateTime start, LocalDateTime end, boolean usePackage, Long memberId) {
         Member m = memberId == null ? null : memberMapper.selectById(memberId);
@@ -82,6 +83,11 @@ public class BookingService {
         if (room.getStatus() == 3) throw new BizException("该包厢维护中，暂不可预订");
         Member member = memberMapper.selectById(memberId);
         if (member == null) throw new BizException("会员不存在");
+        if (member.getBlacklistUntil() != null && member.getBlacklistUntil().isAfter(LocalDateTime.now())) {
+            throw new BizException(403, "因多次爽约，该会员暂被限制预订至 "
+                    + member.getBlacklistUntil().format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+                    + "，请联系门店解除限制");
+        }
 
         // 预检冲突并给出可替代包厢
         Long conflict = slotMapper.selectCount(new LambdaQueryWrapper<BookingSlot>()
@@ -174,7 +180,10 @@ public class BookingService {
         if (user.isCustomer() && !Objects.equals(b.getMemberId(), user.memberId())) throw new BizException("无权操作他人订单");
         if (b.getStatus() != 0 && b.getStatus() != 1) throw new BizException("当前订单状态不允许取消");
         long mins = Duration.between(LocalDateTime.now(), b.getStartTime()).toMinutes();
-        double ratio = mins >= 240 ? 1.0 : (mins >= 120 ? 0.5 : 0.0);
+        int freeHours = sysConfigService.intVal("cancel_free_hours", 4);
+        int halfHours = sysConfigService.intVal("cancel_half_hours", 2);
+        int halfRatioPct = sysConfigService.intVal("cancel_half_ratio", 50);
+        double ratio = mins >= freeHours * 60L ? 1.0 : (mins >= halfHours * 60L ? halfRatioPct / 100.0 : 0.0);
         BigDecimal refund = BigDecimal.ZERO;
         BigDecimal paid = b.getPaidAmount() == null ? BigDecimal.ZERO : b.getPaidAmount();
         if (paid.compareTo(BigDecimal.ZERO) > 0) {

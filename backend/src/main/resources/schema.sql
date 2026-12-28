@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS t_member (
   gift_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   gift_expire_at DATETIME NULL,
   status TINYINT NOT NULL DEFAULT 1,
+  no_show_count INT NOT NULL DEFAULT 0 COMMENT '累计爽约次数',
+  blacklist_until DATETIME NULL COMMENT '预订限制截止时间，空表示正常',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会员表';
@@ -265,3 +267,26 @@ CREATE TABLE IF NOT EXISTS t_coupon (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_coupon_member (member_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='优惠券表';
+
+CREATE TABLE IF NOT EXISTS t_sys_config (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  cfg_key VARCHAR(50) NOT NULL UNIQUE COMMENT '配置键',
+  cfg_value VARCHAR(100) NOT NULL COMMENT '配置值（整数）',
+  cfg_name VARCHAR(80) NOT NULL COMMENT '中文名称',
+  cfg_unit VARCHAR(20) NULL COMMENT '单位',
+  min_value INT NOT NULL DEFAULT 0 COMMENT '最小值',
+  max_value INT NOT NULL DEFAULT 100000 COMMENT '最大值',
+  sort_no INT NOT NULL DEFAULT 0 COMMENT '排序',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='业务规则配置表';
+
+INSERT IGNORE INTO t_sys_config (cfg_key, cfg_value, cfg_name, cfg_unit, min_value, max_value, sort_no) VALUES
+('unpaid_timeout_minutes', '15', '待支付超时自动取消', '分钟', 1, 120, 1),
+('cancel_free_hours', '4', '全额退款需提前', '小时', 1, 72, 2),
+('cancel_half_hours', '2', '半额退款需提前', '小时', 1, 72, 3),
+('cancel_half_ratio', '50', '半额档退款比例', '%', 0, 100, 4),
+('start_remind_minutes', '30', '开场前提醒', '分钟', 1, 240, 5),
+('release_remind_minutes', '15', '释放前提醒', '分钟', 1, 120, 6),
+('noshow_grace_minutes', '30', '迟到保留时长', '分钟', 5, 180, 7),
+('noshow_limit', '3', '爽约限制次数（0 为不限）', '次', 0, 20, 8),
+('noshow_block_days', '7', '爽约限制预订时长', '天', 1, 90, 9);

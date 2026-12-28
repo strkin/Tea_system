@@ -21,6 +21,11 @@ public class Member {
     private String nickname;
     private Integer memberLevel;
     private BigDecimal discountRate;
+    /** 累计爽约次数 */
+    private Integer noShowCount;
+    /** 预订限制截止时间，为空表示正常 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime blacklistUntil;
     private BigDecimal principalBalance;
     private BigDecimal giftBalance;
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")

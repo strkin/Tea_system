@@ -1,6 +1,7 @@
 package com.tearoom.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.tearoom.common.*;
 import com.tearoom.entity.Member;
 import com.tearoom.entity.WalletTransaction;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -68,6 +70,25 @@ public class MemberController {
         LoginUser u = AuthContext.get();
         if (u.isCustomer() && !u.memberId().equals(id)) throw new BizException(403, "无权查看他人流水");
         return Result.ok(walletService.transactions(id));
+    }
+
+    /** 解除会员预订限制并清零爽约次数（仅店长） */
+    @PostMapping("/{id}/reset-credit")
+    public Result<Member> resetCredit(@PathVariable Long id) {
+        LoginUser u = AuthContext.get();
+        if (!u.isManager()) throw new BizException(403, "仅店长可解除预订限制");
+        Member m = memberMapper.selectById(id);
+        if (m == null) throw new BizException("会员不存在");
+        int oldCount = m.getNoShowCount() == null ? 0 : m.getNoShowCount();
+        LocalDateTime oldUntil = m.getBlacklistUntil();
+        memberMapper.update(null, new LambdaUpdateWrapper<Member>()
+                .eq(Member::getId, id)
+                .set(Member::getNoShowCount, 0)
+                .set(Member::getBlacklistUntil, null));
+        logService.log(u, "RESET_CREDIT", "MEMBER", id,
+                "解除会员「" + m.getNickname() + "」预订限制并清零爽约次数（原爽约 " + oldCount + " 次"
+                        + (oldUntil == null ? "" : "，原限制至 " + oldUntil) + "）");
+        return Result.ok(memberMapper.selectById(id));
     }
 
     @PostMapping("/{id}/recharge")

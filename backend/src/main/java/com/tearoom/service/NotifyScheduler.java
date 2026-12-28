@@ -17,7 +17,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 定时任务：开场提醒、释放提醒、超时检测、存茶临期提醒。
+ * 定时任务：待支付超时自动取消、开场提醒、释放提醒、超时检测、存茶临期提醒、迟到爽约处理与信用限制。
+ * 各项时间阈值与次数限制取自 t_sys_config（店长可在后台“运营规则”中调整）。
  */
 @Slf4j
 @Component
@@ -31,14 +32,17 @@ public class NotifyScheduler {
     private final MemberMapper memberMapper;
     private final TeaStorageMapper teaStorageMapper;
     private final NotificationService notificationService;
+    private final SysConfigService sysConfigService;
+    private final OperationLogService logService;
     private final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
+    private final DateTimeFormatter MDHM = DateTimeFormatter.ofPattern("MM-dd HH:mm");
 
     @Scheduled(fixedDelay = 60_000, initialDelay = 20_000)
     public void scheduledRun() {
         try {
             Map<String, Object> r = runAll();
-            int total = (int) r.get("startRemind") + (int) r.get("releaseRemind") + (int) r.get("overtime")
-                    + (int) r.get("teaExpire") + (int) r.get("noShow");
+            int total = 0;
+            for (Object v : r.values()) if (v instanceof Integer) total += (Integer) v;
             if (total > 0) log.info("通知定时任务完成：{}", r);
         } catch (Exception e) {
             log.warn("通知定时任务执行失败：{}", e.getMessage());
@@ -47,6 +51,7 @@ public class NotifyScheduler {
 
     public Map<String, Object> runAll() {
         Map<String, Object> res = new LinkedHashMap<>();
+        res.put("payTimeout", payTimeoutCheck());
         res.put("startRemind", startRemind());
         res.put("releaseRemind", releaseRemind());
         res.put("overtime", overtimeCheck());
@@ -55,32 +60,90 @@ public class NotifyScheduler {
         return res;
     }
 
-    /** 迟到爽约处理：已支付未核销、超过开场保留时间（30 分钟）的订厢自动标记爽约并释放时段 */
-    public int noShowCheck() {
+    /** 待支付超时：创建后超过配置分钟数仍未支付，自动取消并释放时段（对应论文中的“超时自动释放”） */
+    public int payTimeoutCheck() {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime cutoff = now.minusMinutes(30);
+        int timeoutMin = sysConfigService.intVal("unpaid_timeout_minutes", 15);
+        LocalDateTime cutoff = now.minusMinutes(timeoutMin);
         List<Booking> list = bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
-                .eq(Booking::getStatus, 1).lt(Booking::getStartTime, cutoff));
+                .eq(Booking::getStatus, 0).lt(Booking::getCreatedAt, cutoff));
         int added = 0;
         for (Booking b : list) {
-            b.setStatus(5);
+            b.setStatus(4);
+            b.setCancelReason("超时未支付，系统自动取消");
             b.setUpdatedAt(now);
             bookingMapper.updateById(b);
             slotMapper.delete(new LambdaQueryWrapper<BookingSlot>().eq(BookingSlot::getBookingId, b.getId()));
             Room room = roomMapper.selectById(b.getRoomId());
             String roomName = room == null ? "包厢" : room.getRoomName();
-            boolean ok = notificationService.notifyOnce("MEMBER", b.getMemberId(), "NO_SHOW", "订厢已爽约",
-                    "您预订的「" + roomName + "」超过开场保留时间（30 分钟）仍未到店核销，订单已标记为爽约并释放包厢，已付费用按退改规则不予退还。",
-                    "noshow_" + b.getId(), "BOOKING", b.getId());
+            boolean ok = notificationService.notifyOnce("MEMBER", b.getMemberId(), "PAY_TIMEOUT", "订厢超时未支付，已自动取消",
+                    "您预订的「" + roomName + "」超过 " + timeoutMin + " 分钟未支付，订单已自动取消并释放时段，如需使用请重新预订。",
+                    "paytimeout_" + b.getId(), "BOOKING", b.getId());
             if (ok) added++;
+            logService.log(null, "AUTO_CANCEL_UNPAID", "BOOKING", b.getId(),
+                    "待支付超过 " + timeoutMin + " 分钟，系统自动取消订厢「" + roomName + "」并释放时段");
         }
         return added;
     }
 
-    /** 开场前 30 分钟提醒已支付未核销的订厢 */
+    /** 迟到爽约处理：已支付未核销且超过开场保留时间的订厢自动标记爽约、释放时段并累计爽约次数 */
+    public int noShowCheck() {
+        LocalDateTime now = LocalDateTime.now();
+        int grace = sysConfigService.intVal("noshow_grace_minutes", 30);
+        int limit = sysConfigService.intVal("noshow_limit", 3);
+        int blockDays = sysConfigService.intVal("noshow_block_days", 7);
+        LocalDateTime cutoff = now.minusMinutes(grace);
+        List<Booking> list = bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getStatus, 1).lt(Booking::getStartTime, cutoff));
+        int added = 0;
+        for (Booking b : list) {
+            b.setStatus(5);
+            b.setCancelReason("超时未到店核销，系统自动标记爽约");
+            b.setUpdatedAt(now);
+            bookingMapper.updateById(b);
+            slotMapper.delete(new LambdaQueryWrapper<BookingSlot>().eq(BookingSlot::getBookingId, b.getId()));
+            Room room = roomMapper.selectById(b.getRoomId());
+            String roomName = room == null ? "包厢" : room.getRoomName();
+
+            Member m = memberMapper.selectById(b.getMemberId());
+            int count = 0;
+            boolean restricted = false;
+            LocalDateTime until = null;
+            if (m != null) {
+                count = (m.getNoShowCount() == null ? 0 : m.getNoShowCount()) + 1;
+                m.setNoShowCount(count);
+                if (limit > 0 && count >= limit) {
+                    until = now.plusDays(blockDays);
+                    m.setBlacklistUntil(until);
+                    restricted = true;
+                }
+                memberMapper.updateById(m);
+            }
+            String limitTip = restricted
+                    ? "已达到爽约限制次数，账号在 " + until.format(MDHM) + " 前无法预订包厢，请联系门店解除。"
+                    : (limit > 0 ? "累计爽约达到 " + limit + " 次将限制预订 " + blockDays + " 天。" : "");
+            String content = "您预订的「" + roomName + "」超过开场保留时间（" + grace + " 分钟）仍未到店核销，订单已标记为爽约并释放包厢，已付费用按退改规则不予退还。当前累计爽约 " + count + " 次。" + limitTip;
+            boolean ok = notificationService.notifyOnce("MEMBER", b.getMemberId(), "NO_SHOW", "订厢已爽约",
+                    content, "noshow_" + b.getId(), "BOOKING", b.getId());
+            if (ok) added++;
+            if (restricted) {
+                boolean ok2 = notificationService.notifyOnce("MEMBER", b.getMemberId(), "NO_SHOW_LIMIT", "预订功能受限",
+                        "因累计爽约达到 " + limit + " 次，您的账号在 " + until.format(MDHM) + " 前无法预订包厢（已付费用不退），如有异议请联系门店处理。",
+                        "noshowlimit_" + b.getId(), "BOOKING", b.getId());
+                if (ok2) added++;
+            }
+            logService.log(null, "AUTO_NO_SHOW", "BOOKING", b.getId(),
+                    "超过开场保留 " + grace + " 分钟未核销，自动标记爽约「" + roomName + "」；会员累计爽约 " + count + " 次"
+                            + (restricted ? "，限制预订至 " + until.format(MDHM) : ""));
+        }
+        return added;
+    }
+
+    /** 开场前 N 分钟提醒已支付未核销的订厢 */
     public int startRemind() {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime upper = now.plusMinutes(30);
+        int minutes = sysConfigService.intVal("start_remind_minutes", 30);
+        LocalDateTime upper = now.plusMinutes(minutes);
         List<Booking> list = bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
                 .eq(Booking::getStatus, 1).ge(Booking::getStartTime, now).le(Booking::getStartTime, upper));
         int added = 0;
@@ -95,10 +158,11 @@ public class NotifyScheduler {
         return added;
     }
 
-    /** 距预计释放时间 15 分钟内向顾客与店员发送释放提醒 */
+    /** 距预计释放时间 N 分钟内向顾客与店员发送释放提醒 */
     public int releaseRemind() {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime upper = now.plusMinutes(15);
+        int minutes = sysConfigService.intVal("release_remind_minutes", 15);
+        LocalDateTime upper = now.plusMinutes(minutes);
         List<UsageSession> list = sessionMapper.selectList(new LambdaQueryWrapper<UsageSession>()
                 .in(UsageSession::getStatus, 1, 2)
                 .ge(UsageSession::getExpectedReleaseTime, now)

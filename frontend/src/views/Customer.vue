@@ -29,6 +29,16 @@
           <div class="bal-item gift"><span>赠送金额</span><b>￥{{ Number(member.giftBalance).toFixed(2) }}</b></div>
         </div>
         <div class="wallet-expire" v-if="member.giftExpireAt">赠送金额有效期至 {{ member.giftExpireAt.slice(0, 10) }}</div>
+        <div class="wallet-credit">
+          <template v-if="member.blacklistUntil && isFutureTime(member.blacklistUntil)">
+            <el-tag size="small" type="danger" round>预订受限至 {{ member.blacklistUntil.slice(5, 16) }}</el-tag>
+            <span class="muted">累计爽约 {{ member.noShowCount || 0 }} 次，请联系门店解除限制</span>
+          </template>
+          <template v-else>
+            <el-tag size="small" type="success" round>守约正常</el-tag>
+            <span class="muted">累计爽约 {{ member.noShowCount || 0 }} 次（超时未到店核销会记为爽约并影响后续预订）</span>
+          </template>
+        </div>
       </section>
 
       <!-- 主导航 -->
@@ -623,6 +633,8 @@ function applyRouteQuery(q) {
   if (q && String(q.recharge) === '1') openRecharge()
 }
 
+const isFutureTime = s => !!s && new Date(String(s).replace(' ', 'T')).getTime() > Date.now()
+
 function logout() { localStorage.clear(); router.push('/login') }
 
 onMounted(() => {
@@ -657,6 +669,7 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 .bal-item.gift { background: #fdf7ec; border-color: #f1e2c6; }
 .bal-item.gift b { color: #b27a19; }
 .wallet-expire { font-size: 11.5px; color: #9a8b70; margin-top: 8px; }
+.wallet-credit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; margin-top: 6px; }
 
 .cust-nav { display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border-radius: 14px; padding: 5px; box-shadow: 0 3px 14px rgba(20, 82, 76, .08); margin-bottom: 14px; position: sticky; top: 8px; z-index: 10; border: 1px solid #e6f0ee; }
 .cust-nav button { position: relative; border: 0; background: transparent; padding: 9px 4px; border-radius: 10px; font-size: 13.5px; color: #5b6b68; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: 600; }

@@ -9,7 +9,7 @@ tea-room-system/
 ├── backend/                             # Spring Boot 后端
 │   ├── src/main/java/com/tearoom/
 │   │   ├── common/                      # 统一返回、异常、鉴权拦截器、时间工具、Jackson 配置
-│   │   ├── entity/ mapper/              # 17 张业务表对应的实体与 Mapper
+│   │   ├── entity/ mapper/              # 18 张业务表对应的实体与 Mapper
 │   │   ├── service/                     # 计费、订厢、计时/续时/换厢/结算、储值、优惠券、存茶、统计、Redis占位锁、通知与定时任务、操作日志
 │   │   └── controller/                  # REST 接口
 │   ├── src/main/resources/
@@ -19,6 +19,8 @@ tea-room-system/
 │   └── src/test/.../BillingServiceTest  # 计费引擎单元测试（4 条，全部通过）
 ├── frontend/                            # Vue 3 + Vite 源码
 │   └── src/views/{Login,Admin,Customer,Messages}.vue + components/{BillDialog,NotificationBell,DateTimeRange,DateTimeField,BookingStepper}.vue
+├── scripts/concurrency_test.py          # 并发订厢验证脚本（50 线程同时抢同一时段，验证只成功 1 单）
+├── docs/reference/                      # 调研工具清单、可参考论文清单
 └── tools/redis/                         # 本地 Redis for Windows（不入库，见 .gitignore）
 ```
 
@@ -72,16 +74,27 @@ npm run build
 | --- | --- |
 | 登录与权限 | 员工账号 / 会员手机号登录，Token 鉴权，店长 / 店员 / 顾客三类角色；顾客数据按本人隔离，价格、包厢、发券、店长减免、日志查询等按角色限制 |
 | 包厢管理 | 包厢档案增改、启用/维护状态、实时占用状态卡片；按星期类型与闲时/忙时配置分时单价、包段价、阶梯加收、起步价、最低消费 |
-| 订厢、改约与核销 | 可订包厢查询（30 分钟槽位）、试算、创建订厢单、在线支付（模拟）/余额支付；**改约**（换时段/换包厢，重新计价、多退少补，金额增加需补差支付）、按距离开场时间分档退款、取消释放时段、核销开台；**迟到爽约**由定时任务自动标记并释放时段 |
+| 订厢、改约与核销 | 可订包厢查询（30 分钟槽位）、试算、创建订厢单、在线支付（模拟）/余额支付；**改约**（换时段/换包厢，重新计价、多退少补，金额增加需补差支付）、按距离开场时间分档退款、取消释放时段、核销开台；**待支付超时自动取消并释放时段**（默认 15 分钟，可配置）；**迟到爽约**由定时任务自动标记、释放时段并累计会员爽约次数 |
 | 占位锁（Redis） | 下单、续时、改约、换厢前按包厢加 Redis 分布式锁（`SET NX EX` + Lua 校验释放，多包厢按编号排序加锁）；`t_booking_slot` 唯一约束继续兜底 |
 | 计时与计费 | 时间轴切分逐段计价、跨零点连续计时、包段优先抵扣 + 阶梯加收、起步价与最低消费取高、会员折扣、逐行账单明细、订厢预付款抵扣（多退少补） |
 | 续时、换厢与临时离场 | 可续时长建议与冲突拦截、续时占位；换厢冲突检测、原厢释放、已消费时长与费用结转；**临时离场 / 返回**登记（默认离场期间连续计时，写入状态流水） |
 | 会员、储值与优惠券 | 会员档案、充值本金 + 赠送金额（有效期）、先扣赠送再扣本金、余额不足拦截并通知；**顾客自助充值**（充值档位充 200 送 20 / 500 送 50 / 1000 送 120 / 2000 送 300 及自定义金额，赠送金额由服务端按档位计算，有效期 12 个月）；**优惠券**发放、列表、有效期校验、门槛校验、结算核销（满减 / 折扣），一券只能使用一次；**店长人工减免**（仅店长、需填写原因、不得超折后应付） |
 | 存茶台账 | 寄存登记、自动罐号、剩余量自动扣减、按克取用（超量拦截）、取用流水、临期 / 过期提醒；**顾客可自助寄存茶叶**（在线填写茶名、品类、重量、寄存日期、保质期，提交后自动分配罐号并生成到期日与消息通知）；**续存、取回、报损、盘点**（盘点按账面与实盘差异生成调整流水，剩余量恒等于入库减累计取用/调整） |
-| 消息通知与会话中心 | 站内消息：订厢成功、支付成功、取消退款、**改约成功**、开台、续时、换厢、结算完成、**爽约提醒**、充值到账、储值余额不足、存茶登记、存茶临期/过期；定时任务：开场前 30 分钟提醒、释放前 15 分钟提醒（顾客+店员）、超时自动标记并提醒、存茶临期提醒、**迟到爽约自动处理**；消息按业务对象聚合为**会话**（同一订厢单的订厢→支付→开台→续时→结算消息归为一个会话，存茶按罐、账户按会员），顶栏“消息”进入消息中心：桌面端左列表右详情、移动端列表→会话详情页（按日分隔的对话气泡、打开即已读、按会话类型提供“查看我的订厢单 / 查看我的存茶 / 去充值 / 前往运营台处理”等跳转）；运营台可“立即检查提醒” |
+| 消息通知与会话中心 | 站内消息：订厢成功、支付成功、取消退款、**改约成功**、开台、续时、换厢、结算完成、**爽约提醒**、**待支付超时自动取消**、**预订功能受限**、充值到账、储值余额不足、存茶登记、存茶临期/过期；定时任务：**待支付超时自动取消**、开场前 30 分钟提醒、释放前 15 分钟提醒（顾客+店员）、超时自动标记并提醒、存茶临期提醒、**迟到爽约自动处理与信用限制**；消息按业务对象聚合为**会话**（同一订厢单的订厢→支付→开台→续时→结算消息归为一个会话，存茶按罐、账户按会员），顶栏“消息”进入消息中心：桌面端左列表右详情、移动端列表→会话详情页（按日分隔的对话气泡、打开即已读、按会话类型提供“查看我的订厢单 / 查看我的存茶 / 去充值 / 前往运营台处理”等跳转）；运营台可“立即检查提醒” |
 | 操作日志 | 包厢与价格规则变更、充值、发券、改约、取消、人工减免、结算、存茶续存/取回/报损/盘点等写入 `t_operation_log`；店长可在统计报表页查看最近 30 条、接口 `GET /api/logs` |
 | 营业统计 | 营收、订单数、客单价、储值消耗、复购率、每日营收、包厢利用率、分时段热度，ECharts 图表 |
-| 验收关键场景 | 分时计费、包段阶梯、起步价、并发防重、续时冲突、换厢结转、跨零点、储值扣减与退差、优惠券门槛与核销、店长减免权限、改约补差/退差、临时离场、爽约自动处理、存茶续存/盘点/报损/取回、存茶扣减、Redis 加锁/释放、各类型通知与已读均已实测 |
+| 运营规则与会员信用 | 新增 `t_sys_config`，9 项规则可在“包厢与价格 → 运营规则”由店长修改并立即生效：待支付超时分钟数、全额/半额退款提前小时数、半额档退款比例、开场前提醒分钟、释放前提醒分钟、迟到保留分钟、爽约限制次数（0 为不限）、限制预订天数；会员累计爽约达到限制次数后自动禁止预订 N 天（`t_member.no_show_count`、`blacklist_until`），店长可“解除限制”并清零爽约次数；规则修改、自动取消、自动爽约与解除限制均写入操作日志 |
+| 验收关键场景 | 分时计费、包段阶梯、起步价、并发防重（50 并发仅 1 单成功）、续时冲突、换厢结转、跨零点、储值扣减与退差、优惠券门槛与核销、店长减免权限、改约补差/退差、临时离场、爽约自动处理与信用限制/解除、待支付超时自动取消、运营规则配置生效（退款比例 30% 实测）、存茶续存/盘点/报损/取回、存茶扣减、Redis 加锁/释放、各类型通知与已读均已实测 |
+
+## 并发验证（scripts/concurrency_test.py）
+
+脚本用 50 个线程通过 `threading.Barrier` 对齐后同时对“同一包厢、同一时段”发起订厢请求，验证 Redis 占位锁（`SET NX EX` + Lua 释放）与 `t_booking_slot` 唯一约束的双层防护：
+
+```bash
+python scripts/concurrency_test.py --threads 50
+```
+
+实测结果（2026-12-28，本机前后端 + Redis）：测试时段 2027-01-27 10:00~11:00、包厢 #1，**总耗时 83 ms，成功 1 单，失败 49 单**——其中 48 单被占位锁拦截（“该包厢当前有其他订单正在处理，请稍后重试”），1 单被时段占用校验拦截（“该包厢在所选时段已被预订，可改选：竹影、松风”），该时段最终只有 1 条订厢记录，无重复占位；脚本结束自动取消测试订单释放时段。
 
 ## 仍未完成或简化处理的部分
 
@@ -100,10 +113,16 @@ npm run build
 - `GET /api/bills`、`GET /api/bills/{id}`
 - `GET /api/coupons?memberId=`、`GET /api/coupons/me`、`POST /api/coupons`
 - `GET/POST /api/tea`（POST 员工可为任意会员登记，顾客自助寄存仅能为本人）、`POST /api/tea/{id}/consume`、`GET /api/tea/{id}/usages`、`GET /api/tea/reminders`、`POST /api/tea/{id}/renew`、`POST /api/tea/{id}/take-back`、`POST /api/tea/{id}/loss`、`POST /api/tea/{id}/inventory`
-- `POST /api/members/{id}/recharge`（员工充值）、`GET /api/members/recharge-packages`（充值档位）、`POST /api/members/me/recharge`（顾客自助充值）、`GET /api/members/me`
+- `POST /api/members/{id}/recharge`（员工充值）、`GET /api/members/recharge-packages`（充值档位）、`POST /api/members/me/recharge`（顾客自助充值）、`POST /api/members/{id}/reset-credit`（店长解除预订限制并清零爽约次数）、`GET /api/members/me`
+- `GET/PUT /api/config`（运营规则列表 / 修改，仅店长可改）
 - `GET /api/stats/overview?from=&to=`、`GET /api/logs?limit=30`（店长）
-- `GET /api/notifications/conversations`（会话列表）、`GET /api/notifications/conversation?bizType=&bizId=`（会话详情，打开即标已读）、`GET /api/notifications`、`GET /api/notifications/unread-count`、`POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`、`POST /api/notifications/run-tasks`（员工触发一轮检查）
+- `GET /api/notifications/conversations`（会话列表）、`GET /api/notifications/conversation?bizType=&bizId=`（会话详情，打开即标已读）、`GET /api/notifications`、`GET /api/notifications/unread-count`、`POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`、`POST /api/notifications/run-tasks`（员工触发一轮检查，返回待支付超时取消/开场提醒/释放提醒/超时/存茶临期/爽约数量）
 
 ## 数据库表
 
-共 17 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`、`t_coupon`。字段与需求文档 7.1 节的数据表设计一致，其中：`t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount`；`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount`；`t_bill` 补充了 `adjust_reason`、`adjust_by`；`t_notification` 补充了 `biz_type`、`biz_id`（会话归属对象，用于消息按订厢单/存茶罐/账户聚合，旧库需执行 `ALTER TABLE t_notification ADD COLUMN biz_type VARCHAR(20) NULL, ADD COLUMN biz_id BIGINT NULL, ADD KEY idx_notify_biz (biz_type, biz_id);`）。
+共 18 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`、`t_coupon`、`t_sys_config`。字段与需求文档 7.1 节的数据表设计一致，其中：`t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount`；`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount`；`t_bill` 补充了 `adjust_reason`、`adjust_by`；`t_notification` 补充了 `biz_type`、`biz_id`（会话归属对象，用于消息按订厢单/存茶罐/账户聚合，旧库需执行 `ALTER TABLE t_notification ADD COLUMN biz_type VARCHAR(20) NULL, ADD COLUMN biz_id BIGINT NULL, ADD KEY idx_notify_biz (biz_type, biz_id);`）；`t_member` 补充了 `no_show_count`、`blacklist_until`（旧库需执行 `ALTER TABLE t_member ADD COLUMN no_show_count INT NOT NULL DEFAULT 0, ADD COLUMN blacklist_until DATETIME NULL;`）；`t_sys_config` 为运营规则配置表，启动时自动建表并写入默认值（`INSERT IGNORE`，不会覆盖已修改的值）。
+
+## 参考文档
+
+- `docs/reference/参考-调研分析工具清单.md`：文献检索入口清单与用法
+- `docs/reference/参考-可供参考的论文清单.md`：检索整理的可参考论文（R1–R24 + 待核对线索），本轮的“运营规则可配置、待支付超时自动释放、爽约信用限制、并发测试”即对应其中 R7/R8/R9/R20 等条目
