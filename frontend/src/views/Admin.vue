@@ -3,6 +3,7 @@
     <div class="topbar">
       <div class="brand">茶 · 共享茶室运营台</div>
       <div class="user">
+        <NotificationBell />
         <span>{{ roleName }}：{{ userName }}</span>
         <span class="link" @click="logout">退出登录</span>
       </div>
@@ -13,7 +14,8 @@
         <!-- ================= 运营台 ================= -->
         <el-tab-pane label="运营台" name="ops">
           <div class="card">
-            <div class="card-title">包厢实时状态 <span class="muted">空闲可预订 · 在用计费中</span></div>
+            <div class="card-title">包厢实时状态 <span class="muted">空闲可预订 · 在用计费中
+              <el-button size="small" style="margin-left:8px" @click="runNotifyTasks">立即检查提醒</el-button></span></div>
             <div class="room-grid">
               <div v-for="r in rooms" :key="r.id" class="room-card" :class="{ use: r.status === 2, fix: r.status === 3 }">
                 <div class="name">{{ r.roomName }} <span class="muted">{{ r.roomNo }}</span></div>
@@ -464,6 +466,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import api from '../api'
 import BillDialog from '../components/BillDialog.vue'
+import NotificationBell from '../components/NotificationBell.vue'
 
 const router = useRouter()
 const userName = localStorage.getItem('tea_name') || ''
@@ -491,6 +494,10 @@ async function loadBase() {
 loadBase()
 
 function logout() { localStorage.clear(); router.push('/login') }
+async function runNotifyTasks() {
+  const r = await api.post('/notifications/run-tasks')
+  ElMessage.success(`检查完成：开场提醒 ${r.startRemind} 条、释放提醒 ${r.releaseRemind} 条、超时 ${r.overtime} 条、存茶临期 ${r.teaExpire} 条`)
+}
 function onTabChange(name) {
   if (name === 'stats') nextTick(loadStats)
   else if (name === 'ops') loadBase()

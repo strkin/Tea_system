@@ -22,6 +22,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class WalletService {
     private final MemberMapper memberMapper;
     private final WalletTransactionMapper txnMapper;
+    private final NotificationService notificationService;
 
     public static final BigDecimal ZERO = new BigDecimal("0.00");
 
@@ -80,6 +81,8 @@ public class WalletService {
         BigDecimal remain = amount.subtract(giftUse);
         BigDecimal principal = nz(m.getPrincipalBalance());
         if (principal.compareTo(remain) < 0) {
+            notificationService.notifyMember(memberId, "BALANCE_LOW", "储值余额不足",
+                    "您当前储值余额不足以支付本次 ￥" + amount + " 的费用（本金 " + principal + "，可用赠送 " + availableGift + "），请先充值或选择在线支付。", null);
             throw new BizException("储值余额不足（本金 " + principal + "，可用赠送 " + availableGift + "），请先充值或选择在线支付");
         }
         BigDecimal newPrincipal = principal.subtract(remain);

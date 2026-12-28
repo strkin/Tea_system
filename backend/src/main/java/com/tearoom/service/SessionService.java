@@ -30,6 +30,8 @@ public class SessionService {
     private final BillingSegmentMapper segmentMapper;
     private final BillingService billingService;
     private final WalletService walletService;
+    private final SeatLockService seatLockService;
+    private final NotificationService notificationService;
 
     // ---------- 核销开台 ----------
     @Transactional
@@ -65,7 +67,10 @@ public class SessionService {
         room.setStatus(2);
         roomMapper.updateById(room);
         event(s.getId(), "CHECKIN", start, null, room.getId(), operatorId(user), "核销开台，计时开始");
-        return enrich(sessionMapper.selectById(s.getId()));
+        UsageSession saved = enrich(sessionMapper.selectById(s.getId()));
+        notificationService.notifyMember(b.getMemberId(), "CHECKIN", "已开台计时",
+                "您在「" + room.getRoomName() + "」已核销开台，计时开始，预计 " + s.getExpectedReleaseTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " 释放。", null);
+        return saved;
     }
 
     // ---------- 在用计时 ----------
@@ -107,6 +112,12 @@ public class SessionService {
     // ---------- 续时 ----------
     @Transactional
     public Map<String, Object> extend(Long sessionId, Integer minutes, LoginUser user) {
+        UsageSession s0 = sessionMapper.selectById(sessionId);
+        if (s0 == null) throw new BizException("计时记录不存在");
+        return seatLockService.execute(List.of(s0.getRoomId()), 8000L, () -> extendInternal(sessionId, minutes, user));
+    }
+
+    private Map<String, Object> extendInternal(Long sessionId, Integer minutes, LoginUser user) {
         UsageSession s = sessionMapper.selectById(sessionId);
         if (s == null) throw new BizException("计时记录不存在");
         if (user.isCustomer() && !Objects.equals(s.getMemberId(), user.memberId())) throw new BizException("无权操作他人计时记录");
@@ -141,6 +152,8 @@ public class SessionService {
         s.setUpdatedAt(LocalDateTime.now());
         sessionMapper.updateById(s);
         event(s.getId(), "EXTEND", LocalDateTime.now(), s.getRoomId(), s.getRoomId(), operatorId(user), "续时 " + minutes + " 分钟");
+        notificationService.notifyMember(s.getMemberId(), "EXTEND", "续时成功",
+                "您已续时 " + minutes + " 分钟，预计释放时间延至 " + newRelease.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")) + "。", null);
         UsageSession updated = enrich(sessionMapper.selectById(sessionId));
         Map<String, Object> info = buildExtendInfo(updated);
         Map<String, Object> res = new LinkedHashMap<>();
@@ -152,6 +165,14 @@ public class SessionService {
     // ---------- 换厢 ----------
     @Transactional
     public Map<String, Object> changeRoom(Long sessionId, Long targetRoomId, LocalDateTime switchTime, LoginUser user) {
+        UsageSession s0 = sessionMapper.selectById(sessionId);
+        if (s0 == null) throw new BizException("计时记录不存在");
+        if (targetRoomId == null) throw new BizException("请选择目标包厢");
+        List<Long> lockIds = new ArrayList<>(Arrays.asList(s0.getRoomId(), targetRoomId));
+        return seatLockService.execute(lockIds, 8000L, () -> changeRoomInternal(sessionId, targetRoomId, switchTime, user));
+    }
+
+    private Map<String, Object> changeRoomInternal(Long sessionId, Long targetRoomId, LocalDateTime switchTime, LoginUser user) {
         UsageSession s = sessionMapper.selectById(sessionId);
         if (s == null) throw new BizException("计时记录不存在");
         if (user.isCustomer() && !Objects.equals(s.getMemberId(), user.memberId())) throw new BizException("无权操作他人计时记录");
@@ -218,6 +239,10 @@ public class SessionService {
         roomMapper.updateById(target);
         event(s.getId(), "CHANGE_ROOM", sw, oldRoomId, targetRoomId, operatorId(user),
                 "换厢结转 " + addedMinutes + " 分钟 / " + addedAmount + " 元");
+        Room oldRoomObj = roomMapper.selectById(oldRoomId);
+        String oldName = oldRoomObj == null ? "原包厢" : oldRoomObj.getRoomName();
+        notificationService.notifyMember(s.getMemberId(), "CHANGE_ROOM", "换厢成功",
+                "已从「" + oldName + "」换至「" + target.getRoomName() + "」，此前已用 " + addedMinutes + " 分钟 / ￥" + addedAmount + " 已结转到新包厢账单，继续计时。", null);
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("session", enrich(sessionMapper.selectById(sessionId)));
         res.put("transferAddedAmount", addedAmount);
@@ -337,6 +362,9 @@ public class SessionService {
             roomMapper.updateById(room);
         }
         event(s.getId(), "CHECKOUT", end, s.getRoomId(), s.getRoomId(), operatorId, "退厢结算，应付 " + payable + " 元（预付 " + prepaid + " 元）");
+        Room checkoutRoom = roomMapper.selectById(s.getRoomId());
+        notificationService.notifyMember(s.getMemberId(), "CHECKOUT", "结算完成",
+                "您在「" + (checkoutRoom == null ? "包厢" : checkoutRoom.getRoomName()) + "」的消费已结算，应付 ￥" + payable + "，账单号 " + bill.getBillNo() + "。", null);
         return billDetail(bill.getId(), user);
     }
 

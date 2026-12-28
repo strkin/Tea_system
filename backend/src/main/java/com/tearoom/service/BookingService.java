@@ -28,6 +28,8 @@ public class BookingService {
     private final RoomMapper roomMapper;
     private final WalletService walletService;
     private final BillingService billingService;
+    private final SeatLockService seatLockService;
+    private final NotificationService notificationService;
 
     public Map<String, Object> quote(Long roomId, LocalDateTime start, LocalDateTime end, boolean usePackage, Long memberId) {
         Member m = memberId == null ? null : memberMapper.selectById(memberId);
@@ -55,6 +57,12 @@ public class BookingService {
 
     @Transactional
     public Booking create(LoginUser user, Map<String, Object> body) {
+        Long lockRoomId = toLong(body.get("roomId"));
+        if (lockRoomId == null) throw new BizException("请选择包厢");
+        return seatLockService.execute(List.of(lockRoomId), 8000L, () -> createInternal(user, body));
+    }
+
+    private Booking createInternal(LoginUser user, Map<String, Object> body) {
         Long memberId;
         if (user.isCustomer()) memberId = user.memberId();
         else memberId = toLong(body.get("memberId"));
@@ -113,7 +121,12 @@ public class BookingService {
         } catch (org.springframework.dao.DuplicateKeyException e) {
             throw new BizException(409, "该包厢在所选时段刚刚被预订，请刷新后重新选择");
         }
-        return enrichOne(bookingMapper.selectById(b.getId()));
+        Booking saved = enrichOne(bookingMapper.selectById(b.getId()));
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
+        notificationService.notifyMember(memberId, "BOOKING", "订厢成功，待支付",
+                "您已预订「" + room.getRoomName() + "」，时段 " + start.format(fmt) + " ~ " + end.format(fmt)
+                        + "，应付 ￥" + b.getTotalAmount() + "，入场码 " + b.getEntryCode() + "，请尽快完成支付。", null);
+        return saved;
     }
 
     private BizException conflictError(LocalDateTime start, LocalDateTime end, Long excludeRoomId) {
@@ -142,7 +155,10 @@ public class BookingService {
         b.setStatus(1);
         b.setUpdatedAt(LocalDateTime.now());
         bookingMapper.updateById(b);
-        return enrichOne(b);
+        Booking enriched = enrichOne(b);
+        notificationService.notifyMember(b.getMemberId(), "PAID", "订厢支付成功",
+                "您预订的「" + enriched.getRoomName() + "」已支付 ￥" + b.getPaidAmount() + "，入场码 " + b.getEntryCode() + "，请准时到店核销。", null);
+        return enriched;
     }
 
     @Transactional
@@ -166,10 +182,13 @@ public class BookingService {
         b.setCancelReason(reason == null ? "用户取消" : reason);
         b.setUpdatedAt(LocalDateTime.now());
         bookingMapper.updateById(b);
+        Booking enriched = enrichOne(b);
+        notificationService.notifyMember(b.getMemberId(), "CANCEL", "订厢已取消",
+                "您预订的「" + enriched.getRoomName() + "」已取消" + (refund.compareTo(BigDecimal.ZERO) > 0 ? "，退款 ￥" + refund + " 已按规则处理" : "") + "。", null);
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("refundAmount", refund);
         res.put("refundRatio", ratio);
-        res.put("booking", enrichOne(b));
+        res.put("booking", enriched);
         return res;
     }
 

@@ -3,6 +3,7 @@
     <div class="topbar">
       <div class="brand">茶 · 共享茶室</div>
       <div class="user">
+        <NotificationBell />
         <span>{{ member?.nickname || userName }}</span>
         <span class="link" @click="logout">退出</span>
       </div>
@@ -202,6 +203,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import BillDialog from '../components/BillDialog.vue'
+import NotificationBell from '../components/NotificationBell.vue'
 
 const router = useRouter()
 const userName = localStorage.getItem('tea_name') || ''

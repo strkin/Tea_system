@@ -1,0 +1,53 @@
+package com.tearoom.controller;
+
+import com.tearoom.common.AuthContext;
+import com.tearoom.common.BizException;
+import com.tearoom.common.Result;
+import com.tearoom.entity.Notification;
+import com.tearoom.service.NotificationService;
+import com.tearoom.service.NotifyScheduler;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/notifications")
+@RequiredArgsConstructor
+public class NotificationController {
+    private final NotificationService notificationService;
+    private final NotifyScheduler notifyScheduler;
+
+    @GetMapping
+    public Result<List<Notification>> list() {
+        return Result.ok(notificationService.list(AuthContext.get()));
+    }
+
+    @GetMapping("/unread-count")
+    public Result<Map<String, Object>> unreadCount() {
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("count", notificationService.unreadCount(AuthContext.get()));
+        return Result.ok(res);
+    }
+
+    @PostMapping("/{id}/read")
+    public Result<Void> read(@PathVariable Long id) {
+        notificationService.markRead(id, AuthContext.get());
+        return Result.ok();
+    }
+
+    @PostMapping("/read-all")
+    public Result<Void> readAll() {
+        notificationService.markAllRead(AuthContext.get());
+        return Result.ok();
+    }
+
+    /** 手动触发一轮定时检查（开场提醒 / 释放提醒 / 超时检测 / 存茶临期），便于演示与测试 */
+    @PostMapping("/run-tasks")
+    public Result<Map<String, Object>> runTasks() {
+        if (AuthContext.get().isCustomer()) throw new BizException(403, "仅员工可触发");
+        return Result.ok(notifyScheduler.runAll());
+    }
+}
