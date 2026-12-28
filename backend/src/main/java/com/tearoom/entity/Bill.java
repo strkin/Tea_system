@@ -24,6 +24,8 @@ public class Bill {
     private BigDecimal memberDiscount;
     private BigDecimal couponDiscount;
     private BigDecimal manualDiscount;
+    private String adjustReason;
+    private Long adjustBy;
     private BigDecimal payableAmount;
     private BigDecimal paidAmount;
     private Integer payMethod;

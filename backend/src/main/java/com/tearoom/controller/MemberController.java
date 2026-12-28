@@ -6,6 +6,7 @@ import com.tearoom.entity.Member;
 import com.tearoom.entity.WalletTransaction;
 import com.tearoom.mapper.MemberMapper;
 import com.tearoom.service.WalletService;
+import com.tearoom.service.OperationLogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,6 +20,7 @@ import java.util.Map;
 public class MemberController {
     private final MemberMapper memberMapper;
     private final WalletService walletService;
+    private final OperationLogService logService;
 
     private void requireStaff() {
         if (AuthContext.get().isCustomer()) throw new BizException(403, "无权访问");
@@ -58,6 +60,8 @@ public class MemberController {
         BigDecimal gift = Params.toDec(body.get("giftAmount"));
         Integer months = Params.toInt(body.get("giftMonths"));
         Member m = walletService.recharge(id, amount, gift, months, AuthContext.get().id());
+        logService.log(AuthContext.get(), "RECHARGE", "MEMBER", id,
+                "会员「" + m.getNickname() + "」充值本金 " + amount + "，赠送 " + (gift == null ? "0" : gift) + "，赠送有效期 " + (months == null ? 12 : months) + " 个月");
         return Result.ok(memberMapper.selectById(m.getId()));
     }
 }

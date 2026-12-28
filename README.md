@@ -1,6 +1,6 @@
 # 共享茶室包厢计时收费系统
 
-基于 Spring Boot 3 + MyBatis-Plus + MySQL 8 + Redis + Vue 3 + Element Plus + ECharts 的前后端分离项目，按《共享茶室包厢计时收费系统 需求文档》实现，覆盖“订厢 → 核销 → 计时计费 → 续时/换厢 → 结算 → 储值/存茶 → 通知 → 统计”的核心业务闭环。
+基于 Spring Boot 3 + MyBatis-Plus + MySQL 8 + Redis + Vue 3 + Element Plus + ECharts 的前后端分离项目，按《共享茶室包厢计时收费系统 需求文档》实现，覆盖“订厢 → 核销 → 计时计费 → 续时/换厢 → 结算 → 储值/优惠券/存茶 → 通知 → 统计”的完整业务闭环。
 
 ## 目录结构
 
@@ -9,8 +9,8 @@ tea-room-system/
 ├── backend/                             # Spring Boot 后端
 │   ├── src/main/java/com/tearoom/
 │   │   ├── common/                      # 统一返回、异常、鉴权拦截器、时间工具、Jackson 配置
-│   │   ├── entity/ mapper/              # 16 张业务表对应的实体与 Mapper
-│   │   ├── service/                     # 计费引擎、订厢、计时/续时/换厢/结算、储值、存茶、统计、Redis占位锁、通知与定时任务
+│   │   ├── entity/ mapper/              # 17 张业务表对应的实体与 Mapper
+│   │   ├── service/                     # 计费、订厢、计时/续时/换厢/结算、储值、优惠券、存茶、统计、Redis占位锁、通知与定时任务、操作日志
 │   │   └── controller/                  # REST 接口
 │   ├── src/main/resources/
 │   │   ├── schema.sql / data.sql        # 建表脚本与演示数据（启动时自动执行，幂等）
@@ -47,9 +47,9 @@ java -jar target/tea-room-backend-1.0.0.jar
 
 | 角色 | 账号 | 说明 |
 | --- | --- | --- |
-| 店长 | `manager` | 可维护包厢、价格规则、会员充值、查看统计、触发提醒检查 |
-| 店员 | `clerk` | 核销、续时、换厢、结算、存茶登记 |
-| 顾客 | `13800000001`（张小明，九折，储值 500 + 赠送 50） | 手机端订厢、支付、核销、续时、结账、查账单与存茶 |
+| 店长 | `manager` | 可维护包厢、价格规则、会员充值、发券、店长减免、查看统计与操作日志、触发提醒检查 |
+| 店员 | `clerk` | 核销、续时、改约、换厢、结算、存茶登记与取用/盘点 |
+| 顾客 | `13800000001`（张小明，九折，储值 500 + 赠送 50） | 手机端订厢、支付、改约、核销、续时、结账、查账单/优惠券/存茶 |
 | 顾客 | `13800000002`（李小红，无折扣、无余额） | 用于演示余额不足通知 / 在线支付 |
 
 ### 从源码重新构建（可选）
@@ -70,37 +70,40 @@ npm run build
 
 | 模块 | 完成情况 |
 | --- | --- |
-| 登录与权限 | 员工账号 / 会员手机号登录，Token 鉴权，店长 / 店员 / 顾客三类角色；顾客数据按本人隔离，价格与包厢维护仅店长可改 |
+| 登录与权限 | 员工账号 / 会员手机号登录，Token 鉴权，店长 / 店员 / 顾客三类角色；顾客数据按本人隔离，价格、包厢、发券、店长减免、日志查询等按角色限制 |
 | 包厢管理 | 包厢档案增改、启用/维护状态、实时占用状态卡片；按星期类型与闲时/忙时配置分时单价、包段价、阶梯加收、起步价、最低消费 |
-| 订厢与核销 | 可订包厢查询（按 30 分钟槽位）、试算、创建订厢单、在线支付（模拟）/ 余额支付、按距离开场时间分档退款、取消释放时段、核销开台 |
-| 占位锁（Redis） | 下单、续时、换厢前按包厢加 Redis 分布式锁（`SET NX EX` + Lua 校验释放，多包厢按编号排序加锁），冲突时提示稍后重试；`t_booking_slot` 唯一约束仍作最终兜底 |
+| 订厢、改约与核销 | 可订包厢查询（30 分钟槽位）、试算、创建订厢单、在线支付（模拟）/余额支付；**改约**（换时段/换包厢，重新计价、多退少补，金额增加需补差支付）、按距离开场时间分档退款、取消释放时段、核销开台；**迟到爽约**由定时任务自动标记并释放时段 |
+| 占位锁（Redis） | 下单、续时、改约、换厢前按包厢加 Redis 分布式锁（`SET NX EX` + Lua 校验释放，多包厢按编号排序加锁）；`t_booking_slot` 唯一约束继续兜底 |
 | 计时与计费 | 时间轴切分逐段计价、跨零点连续计时、包段优先抵扣 + 阶梯加收、起步价与最低消费取高、会员折扣、逐行账单明细、订厢预付款抵扣（多退少补） |
-| 续时与换厢 | 计算最多可续时长与冲突时刻、续时冲突拦截、续时时段占位；换厢冲突检测、原包厢释放、已消费时长与费用结转、多次换厢累计 |
-| 会员与储值 | 会员档案、充值本金 + 赠送金额（有效期）、消费先扣赠送再扣本金、余额不足拦截并通知、充值 / 消费 / 退款流水 |
-| 存茶台账 | 寄存登记、自动罐号、剩余量自动扣减、按克取用（超量拦截）、取用流水、临期 / 过期提醒 |
-| 消息通知 | 站内消息：订厢成功、支付成功、取消退款、开台、续时、换厢、结算完成；定时任务自动生成开场提醒（开场前 30 分钟）、释放提醒（释放前 15 分钟，顾客与店员）、超时占用提醒（自动标记超时并通知）、存茶临期/过期提醒（30 天内每日一次）、储值余额不足提醒；顶栏消息铃铛支持未读数、查看、单条/全部已读 |
-| 定时任务 | Spring Task：`@Scheduled` 每 60 秒执行一轮通知检查；运营台提供“立即检查提醒”按钮（接口 `POST /api/notifications/run-tasks`）便于演示；存茶/提醒均按业务去重键避免重复通知 |
+| 续时、换厢与临时离场 | 可续时长建议与冲突拦截、续时占位；换厢冲突检测、原厢释放、已消费时长与费用结转；**临时离场 / 返回**登记（默认离场期间连续计时，写入状态流水） |
+| 会员、储值与优惠券 | 会员档案、充值本金 + 赠送金额（有效期）、先扣赠送再扣本金、余额不足拦截并通知；**优惠券**发放、列表、有效期校验、门槛校验、结算核销（满减 / 折扣），一券只能使用一次；**店长人工减免**（仅店长、需填写原因、不得超折后应付） |
+| 存茶台账 | 寄存登记、自动罐号、剩余量自动扣减、按克取用（超量拦截）、取用流水、临期 / 过期提醒；**续存、取回、报损、盘点**（盘点按账面与实盘差异生成调整流水，剩余量恒等于入库减累计取用/调整） |
+| 消息通知 | 站内消息：订厢成功、支付成功、取消退款、**改约成功**、开台、续时、换厢、结算完成、**爽约提醒**、储值余额不足；定时任务：开场前 30 分钟提醒、释放前 15 分钟提醒（顾客+店员）、超时自动标记并提醒、存茶临期/过期提醒、**迟到爽约自动处理**；顶栏消息铃铛支持未读、列表、单条/全部已读；运营台可“立即检查提醒” |
+| 操作日志 | 包厢与价格规则变更、充值、发券、改约、取消、人工减免、结算、存茶续存/取回/报损/盘点等写入 `t_operation_log`；店长可在统计报表页查看最近 30 条、接口 `GET /api/logs` |
 | 营业统计 | 营收、订单数、客单价、储值消耗、复购率、每日营收、包厢利用率、分时段热度，ECharts 图表 |
-| 验收关键场景 | 分时计费、包段阶梯、起步价、并发防重、续时冲突、换厢结转、跨零点、储值扣减、存茶扣减、Redis 加锁/释放、各类型通知生成与已读均已实测 |
+| 验收关键场景 | 分时计费、包段阶梯、起步价、并发防重、续时冲突、换厢结转、跨零点、储值扣减与退差、优惠券门槛与核销、店长减免权限、改约补差/退差、临时离场、爽约自动处理、存茶续存/盘点/报损/取回、存茶扣减、Redis 加锁/释放、各类型通知与已读均已实测 |
 
 ## 仍未完成或简化处理的部分
 
-- **在线支付**：为模拟支付成功，不接真实微信/支付宝通道；退款为记录金额并退回储值（储值支付时）或仅记账（在线支付时）。
-- **短信 / 公众号通知**：通知渠道目前仅站内消息（`t_notification` 表），短信、微信模板消息未接入，但消息生成逻辑与渠道无关，后续可在 `NotificationService` 中按渠道分发。
-- **未实现或未完全实现的增强项**：优惠券核销、店长人工减免、改约、迟到爽约自动处理、临时离场、多门店、操作日志写入、存茶续存/取回/报损与盘点、智能门锁联动。相关表结构或字段已预留。
+- **真实在线支付**：在线支付为模拟支付成功，不接微信/支付宝真实通道；退款在储值支付时退回储值账户，在线支付时仅记录退款金额（演示环境无真实资金流）。
+- **短信 / 公众号通知**：通知渠道目前仅站内消息（`t_notification` 表），短信、微信模板消息未接入；消息生成与渠道无关，后续可在 `NotificationService` 中按渠道分发。
+- **多门店 / 加盟管控**：系统面向单店与小型连锁，未做多门店数据隔离与总部管控。
+- **智能门锁 / 电控联动**：无硬件设备，未实现扫码开门与自动断电；已在接口需求中作预留。
+- **优惠券自动到期提醒 / 批量发券**：优惠券到期在查询与核销时判断并置为已过期，未做独立的到期提醒任务与批量营销发券。
 
 ## 关键接口（节选）
 
 - `POST /api/auth/login` 登录
 - `GET /api/rooms`、`POST/PUT /api/rooms`、`GET /api/rooms/{id}/price`、`POST /api/rooms/{id}/rules`、`PUT /api/rooms/{id}/package` 包厢与价格
-- `GET /api/bookings/available`、`POST /api/bookings/quote`、`POST /api/bookings`、`POST /api/bookings/{id}/pay`、`POST /api/bookings/{id}/cancel`
-- `POST /api/sessions/checkin`、`GET /api/sessions/active`、`GET /api/sessions/{id}/extend-info`、`POST /api/sessions/{id}/extend`、`POST /api/sessions/{id}/change-room`、`POST /api/sessions/{id}/checkout`
+- `GET /api/bookings/available`、`POST /api/bookings/quote`、`POST /api/bookings`、`POST /api/bookings/{id}/pay`、`POST /api/bookings/{id}/reschedule`、`POST /api/bookings/{id}/cancel`
+- `POST /api/sessions/checkin`、`GET /api/sessions/active`、`POST /api/sessions/{id}/leave`、`POST /api/sessions/{id}/return`、`GET /api/sessions/{id}/extend-info`、`POST /api/sessions/{id}/extend`、`POST /api/sessions/{id}/change-room`、`POST /api/sessions/{id}/checkout`（可带 `couponId`、`manualDiscount`、`adjustReason`）
 - `GET /api/bills`、`GET /api/bills/{id}`
-- `GET/POST /api/tea`、`POST /api/tea/{id}/consume`、`GET /api/tea/{id}/usages`、`GET /api/tea/reminders`
+- `GET /api/coupons?memberId=`、`GET /api/coupons/me`、`POST /api/coupons`
+- `GET/POST /api/tea`、`POST /api/tea/{id}/consume`、`GET /api/tea/{id}/usages`、`GET /api/tea/reminders`、`POST /api/tea/{id}/renew`、`POST /api/tea/{id}/take-back`、`POST /api/tea/{id}/loss`、`POST /api/tea/{id}/inventory`
 - `POST /api/members/{id}/recharge`、`GET /api/members/me`
-- `GET /api/stats/overview?from=&to=`
+- `GET /api/stats/overview?from=&to=`、`GET /api/logs?limit=30`（店长）
 - `GET /api/notifications`、`GET /api/notifications/unread-count`、`POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`、`POST /api/notifications/run-tasks`（员工触发一轮检查）
 
 ## 数据库表
 
-共 16 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`。字段与需求文档 7.1 节的数据表设计一致，其中 `t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount` 三个字段，`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount` 字段。
+共 17 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`、`t_coupon`。字段与需求文档 7.1 节的数据表设计一致，其中：`t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount`；`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount`；`t_bill` 补充了 `adjust_reason`、`adjust_by`。

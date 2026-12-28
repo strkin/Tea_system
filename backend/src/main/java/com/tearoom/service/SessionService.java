@@ -32,6 +32,8 @@ public class SessionService {
     private final WalletService walletService;
     private final SeatLockService seatLockService;
     private final NotificationService notificationService;
+    private final CouponService couponService;
+    private final OperationLogService logService;
 
     // ---------- 核销开台 ----------
     @Transactional
@@ -250,9 +252,37 @@ public class SessionService {
         return res;
     }
 
+    // ---------- 临时离场 / 返回 ----------
+    @Transactional
+    public UsageSession leave(Long sessionId, LoginUser user) {
+        UsageSession s = sessionMapper.selectById(sessionId);
+        if (s == null) throw new BizException("计时记录不存在");
+        if (user.isCustomer() && !Objects.equals(s.getMemberId(), user.memberId())) throw new BizException("无权操作他人计时记录");
+        if (s.getStatus() == null || s.getStatus() != 1) throw new BizException("当前状态不可办理临时离场");
+        s.setStatus(2);
+        s.setUpdatedAt(LocalDateTime.now());
+        sessionMapper.updateById(s);
+        event(s.getId(), "LEAVE", LocalDateTime.now(), s.getRoomId(), s.getRoomId(), operatorId(user), "临时离场，计时继续");
+        return enrich(sessionMapper.selectById(sessionId));
+    }
+
+    @Transactional
+    public UsageSession returnBack(Long sessionId, LoginUser user) {
+        UsageSession s = sessionMapper.selectById(sessionId);
+        if (s == null) throw new BizException("计时记录不存在");
+        if (user.isCustomer() && !Objects.equals(s.getMemberId(), user.memberId())) throw new BizException("无权操作他人计时记录");
+        if (s.getStatus() == null || s.getStatus() != 2) throw new BizException("当前状态不在临时离场中");
+        s.setStatus(1);
+        s.setUpdatedAt(LocalDateTime.now());
+        sessionMapper.updateById(s);
+        event(s.getId(), "RETURN", LocalDateTime.now(), s.getRoomId(), s.getRoomId(), operatorId(user), "临时离场返回，继续计时");
+        return enrich(sessionMapper.selectById(sessionId));
+    }
+
     // ---------- 退厢结算 ----------
     @Transactional
-    public Bill checkout(Long sessionId, LocalDateTime endTime, String payMethod, LoginUser user) {
+    public Bill checkout(Long sessionId, LocalDateTime endTime, String payMethod, Long couponId,
+                         BigDecimal manualDiscount, String adjustReason, LoginUser user) {
         UsageSession s = sessionMapper.selectById(sessionId);
         if (s == null) throw new BizException("计时记录不存在");
         if (user.isCustomer() && !Objects.equals(s.getMemberId(), user.memberId())) throw new BizException("无权操作他人计时记录");
@@ -271,7 +301,21 @@ public class SessionService {
         BigDecimal original = transferAmount.add(part.getOriginalAmount()).setScale(2, RoundingMode.HALF_UP);
         BigDecimal discount = original.multiply(BigDecimal.ONE.subtract(rate)).setScale(2, RoundingMode.HALF_UP);
         if (discount.compareTo(BigDecimal.ZERO) < 0) discount = BigDecimal.ZERO;
-        BigDecimal payable = original.subtract(discount).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal afterMember = original.subtract(discount);
+        // 优惠券（按会员选择，门槛按原价判断）
+        CouponService.CouponCalc couponCalc = couponService.calc(couponId, s.getMemberId(), original, afterMember);
+        BigDecimal couponDiscount = couponCalc.getDiscount();
+        BigDecimal afterCoupon = afterMember.subtract(couponDiscount).max(BigDecimal.ZERO);
+        // 店长人工减免
+        BigDecimal manual = manualDiscount == null ? BigDecimal.ZERO : manualDiscount.setScale(2, RoundingMode.HALF_UP);
+        if (manual.compareTo(BigDecimal.ZERO) < 0) throw new BizException("减免金额不能为负数");
+        if (manual.compareTo(BigDecimal.ZERO) > 0) {
+            if (!user.isManager()) throw new BizException(403, "仅店长可进行人工减免");
+            if (adjustReason == null || adjustReason.isBlank()) throw new BizException("人工减免需填写减免原因");
+            if (manual.compareTo(afterCoupon) > 0) throw new BizException("减免金额不能超过折后应付金额");
+        }
+        BigDecimal payable = afterCoupon.subtract(manual).setScale(2, RoundingMode.HALF_UP);
+        if (payable.compareTo(BigDecimal.ZERO) < 0) payable = new BigDecimal("0.00");
 
         Long operatorId = user.isCustomer() ? null : user.id();
         Bill bill = new Bill();
@@ -281,14 +325,17 @@ public class SessionService {
         bill.setMemberId(s.getMemberId());
         bill.setOriginalAmount(original);
         bill.setMemberDiscount(discount);
-        bill.setCouponDiscount(BigDecimal.ZERO);
-        bill.setManualDiscount(BigDecimal.ZERO);
+        bill.setCouponDiscount(couponDiscount);
+        bill.setManualDiscount(manual);
+        bill.setAdjustReason(manual.compareTo(BigDecimal.ZERO) > 0 ? adjustReason : null);
+        bill.setAdjustBy(manual.compareTo(BigDecimal.ZERO) > 0 ? user.id() : null);
         bill.setPayableAmount(payable);
         bill.setPaidAmount(BigDecimal.ZERO);
         bill.setPayStatus(0);
         bill.setSettledAt(end);
         bill.setCreatedAt(LocalDateTime.now());
         billMapper.insert(bill);
+        couponService.markUsed(couponCalc.getCoupon(), bill.getId());
 
         int sort = 0;
         if (transferAmount.compareTo(BigDecimal.ZERO) > 0) {
@@ -363,8 +410,12 @@ public class SessionService {
         }
         event(s.getId(), "CHECKOUT", end, s.getRoomId(), s.getRoomId(), operatorId, "退厢结算，应付 " + payable + " 元（预付 " + prepaid + " 元）");
         Room checkoutRoom = roomMapper.selectById(s.getRoomId());
+        String roomNameForMsg = checkoutRoom == null ? "包厢" : checkoutRoom.getRoomName();
         notificationService.notifyMember(s.getMemberId(), "CHECKOUT", "结算完成",
-                "您在「" + (checkoutRoom == null ? "包厢" : checkoutRoom.getRoomName()) + "」的消费已结算，应付 ￥" + payable + "，账单号 " + bill.getBillNo() + "。", null);
+                "您在「" + roomNameForMsg + "」的消费已结算，应付 ￥" + payable + "，账单号 " + bill.getBillNo() + "。", null);
+        logService.log(user, manual.compareTo(BigDecimal.ZERO) > 0 ? "MANUAL_DISCOUNT" : "CHECKOUT", "BILL", bill.getId(),
+                "包厢「" + roomNameForMsg + "」结算：原价 " + original + "，会员折扣 " + discount + "，优惠券 " + couponDiscount
+                        + "，人工减免 " + manual + (manual.compareTo(BigDecimal.ZERO) > 0 ? "（原因：" + adjustReason + "）" : "") + "，应付 " + payable + "，账单号 " + bill.getBillNo());
         return billDetail(bill.getId(), user);
     }
 

@@ -54,11 +54,24 @@ public class SessionController {
         return Result.ok(sessionService.changeRoom(id, target, sw, AuthContext.get()));
     }
 
+    @PostMapping("/sessions/{id}/leave")
+    public Result<UsageSession> leave(@PathVariable Long id) {
+        return Result.ok(sessionService.leave(id, AuthContext.get()));
+    }
+
+    @PostMapping("/sessions/{id}/return")
+    public Result<UsageSession> returnBack(@PathVariable Long id) {
+        return Result.ok(sessionService.returnBack(id, AuthContext.get()));
+    }
+
     @PostMapping("/sessions/{id}/checkout")
     public Result<Bill> checkout(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
         LocalDateTime end = body == null ? null : Dates.parse(body.get("endTime") == null ? null : String.valueOf(body.get("endTime")));
         String method = body == null || body.get("payMethod") == null ? "ONLINE" : String.valueOf(body.get("payMethod"));
-        return Result.ok(sessionService.checkout(id, end, method, AuthContext.get()));
+        Long couponId = body == null ? null : Params.toLong(body.get("couponId"));
+        java.math.BigDecimal manualDiscount = body == null ? null : Params.toDec(body.get("manualDiscount"));
+        String adjustReason = body == null || body.get("adjustReason") == null ? null : String.valueOf(body.get("adjustReason"));
+        return Result.ok(sessionService.checkout(id, end, method, couponId, manualDiscount, adjustReason, AuthContext.get()));
     }
 
     @GetMapping("/sessions/{id}/events")

@@ -75,6 +75,7 @@
                     <el-button size="small" @click="payBooking(row, 'ONLINE')">在线支付</el-button>
                   </template>
                   <el-button v-if="row.status === 1" size="small" type="success" @click="openCheckin(row)">核销开台</el-button>
+                  <el-button v-if="row.status === 0 || row.status === 1" size="small" @click="openReschedule(row)">改约</el-button>
                   <el-button v-if="row.status === 0 || row.status === 1" size="small" danger plain @click="cancelBooking(row)">取消</el-button>
                   <span v-if="row.status >= 2" class="muted">{{ row.status === 4 && row.refundAmount > 0 ? '已退 ￥' + row.refundAmount : '—' }}</span>
                 </template>
@@ -90,10 +91,12 @@
               <el-table-column label="核销时间" prop="checkinTime" width="150" />
               <el-table-column label="预计释放" prop="expectedReleaseTime" width="150" />
               <el-table-column label="状态" width="86">
-                <template #default="{ row }"><el-tag size="small" :type="row.status === 5 ? 'danger' : 'success'">{{ sessionStatus(row.status) }}</el-tag></template>
+                <template #default="{ row }"><el-tag size="small" :type="row.status === 5 ? 'danger' : row.status === 2 ? 'warning' : 'success'">{{ sessionStatus(row.status) }}</el-tag></template>
               </el-table-column>
-              <el-table-column label="操作" min-width="250">
+              <el-table-column label="操作" min-width="330">
                 <template #default="{ row }">
+                  <el-button v-if="row.status === 1" size="small" plain @click="toggleLeave(row, 'leave')">临时离场</el-button>
+                  <el-button v-if="row.status === 2" size="small" type="success" plain @click="toggleLeave(row, 'return')">返回</el-button>
                   <el-button size="small" @click="openExtend(row)">续时</el-button>
                   <el-button size="small" @click="openChange(row)">换厢</el-button>
                   <el-button size="small" type="warning" @click="openCheckout(row)">退厢结算</el-button>
@@ -161,6 +164,7 @@
                 <template #default="{ row }">
                   <el-button size="small" type="primary" @click="openRecharge(row)">充值</el-button>
                   <el-button size="small" @click="openMemberTxns(row)">流水</el-button>
+                  <el-button size="small" @click="openCoupon(row)">发券</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -195,10 +199,14 @@
                   <el-tag size="small" v-else type="success">在存</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" min-width="170">
+              <el-table-column label="操作" min-width="360">
                 <template #default="{ row }">
                   <el-button size="small" type="primary" :disabled="row.status !== 1 || Number(row.remainingGrams) <= 0" @click="openConsume(row)">取用</el-button>
-                  <el-button size="small" @click="openTeaUsages(row)">流水</el-button>
+                  <el-button size="small" :disabled="row.status !== 1" @click="openInventory(row)">盘点</el-button>
+                  <el-button size="small" :disabled="row.status === 3 || row.status === 4" @click="openRenew(row)">续存</el-button>
+                  <el-button size="small" :disabled="row.status !== 1" @click="doTakeBack(row)">取回</el-button>
+                  <el-button size="small" danger plain :disabled="row.status !== 1" @click="openLoss(row)">报损</el-button>
+                  <el-button size="small" link type="primary" @click="openTeaUsages(row)">流水</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -235,6 +243,20 @@
           <div class="card">
             <div class="card-title">分时段热度（开台次数）</div>
             <div ref="chartHour" class="chart"></div>
+          </div>
+          <div class="card" v-if="canManage">
+            <div class="card-title">操作日志（最近 30 条）<el-button size="small" @click="loadLogs">刷新</el-button></div>
+            <el-table :data="opLogs" size="small" border empty-text="暂无日志">
+              <el-table-column label="时间" prop="createdAt" width="150" />
+              <el-table-column label="操作人" width="160">
+                <template #default="{ row }">{{ row.operatorRole }} #{{ row.operatorId }}</template>
+              </el-table-column>
+              <el-table-column label="操作" prop="operationType" width="150" />
+              <el-table-column label="对象" width="140">
+                <template #default="{ row }">{{ row.targetType }} {{ row.targetId }}</template>
+              </el-table-column>
+              <el-table-column label="详情" prop="detail" min-width="300" />
+            </el-table>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -307,6 +329,15 @@
             <el-radio value="ONLINE">在线支付（模拟）</el-radio>
           </el-radio-group>
         </el-form-item>
+        <el-form-item label="优惠券">
+          <el-select v-model="checkoutForm.couponId" clearable placeholder="不使用优惠券" style="width:100%">
+            <el-option v-for="c in checkoutCoupons" :key="c.id" :label="couponLabel(c)" :value="c.id" />
+          </el-select>
+        </el-form-item>
+        <template v-if="canManage">
+          <el-form-item label="店长减免"><el-input v-model="checkoutForm.manualDiscount" placeholder="减免金额（元），可不填" /></el-form-item>
+          <el-form-item label="减免原因"><el-input v-model="checkoutForm.adjustReason" placeholder="人工减免时必填" /></el-form-item>
+        </template>
       </el-form>
       <p class="muted">结算后将生成带明细的账单，并自动释放包厢与后续时段。</p>
       <template #footer>
@@ -455,6 +486,83 @@
       </el-table>
     </el-dialog>
 
+    <!-- 改约 -->
+    <el-dialog v-model="rescheduleVisible" title="改约" width="470px">
+      <p class="muted">原订单：{{ rescheduleRow?.bookingNo }} ｜ {{ rescheduleRow?.roomName }} ｜ {{ rescheduleRow?.startTime }} ~ {{ rescheduleRow?.endTime }}</p>
+      <el-form label-width="90px" class="mt12">
+        <el-form-item label="改约包厢">
+          <el-select v-model="rescheduleForm.roomId" style="width:100%">
+            <el-option v-for="r in rooms" :key="r.id" :label="r.roomName + '（' + r.roomType + '）'" :value="r.id" :disabled="r.status === 3" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="新时段">
+          <el-date-picker v-model="rescheduleForm.range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss" :default-time="defaultTimes" style="width:100%" />
+        </el-form-item>
+      </el-form>
+      <p class="muted">改约后按新时段重新计价：金额增加需补差支付，金额减少自动退差；已核销订单不可改约。</p>
+      <template #footer>
+        <el-button @click="rescheduleVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="doReschedule">确认改约</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 发放优惠券 -->
+    <el-dialog v-model="couponVisible" :title="'发放优惠券 · ' + (couponMember?.nickname || '')" width="450px">
+      <el-form label-width="100px">
+        <el-form-item label="券名称"><el-input v-model="couponForm.couponName" placeholder="如 满200减30" /></el-form-item>
+        <el-form-item label="类型">
+          <el-radio-group v-model="couponForm.discountType">
+            <el-radio :value="1">满减</el-radio><el-radio :value="2">折扣</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="couponForm.discountType === 1 ? '满减金额(元)' : '折扣率'">
+          <el-input v-model="couponForm.faceValue" :placeholder="couponForm.discountType === 1 ? '如 30' : '如 0.9（九折）'" />
+        </el-form-item>
+        <el-form-item label="使用门槛(元)"><el-input v-model="couponForm.minAmount" placeholder="0 表示无门槛" /></el-form-item>
+        <el-form-item label="有效期(天)"><el-input-number v-model="couponForm.validDays" :min="1" :max="365" /></el-form-item>
+      </el-form>
+      <p class="muted">门槛按账单原价判断；满减券面额为抵扣金额，折扣券折扣值介于 0~1（0.9 表示九折）。</p>
+      <template #footer>
+        <el-button @click="couponVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="doIssueCoupon">确认发放</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 存茶续存 / 盘点 / 报损 -->
+    <el-dialog v-model="renewVisible" title="存茶续存" width="410px">
+      <p class="muted">{{ renewTarget?.canNo }} 罐 · {{ renewTarget?.teaName }}，当前到期日 {{ renewTarget?.expireDate }}</p>
+      <el-form label-width="90px" class="mt12">
+        <el-form-item label="续存天数"><el-input-number v-model="renewDays" :min="1" :max="3650" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="renewVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="doRenew">确认续存</el-button>
+      </template>
+    </el-dialog>
+    <el-dialog v-model="inventoryVisible" title="存茶盘点" width="430px">
+      <p class="muted">{{ inventoryTarget?.canNo }} 罐 · {{ inventoryTarget?.teaName }}，账面剩余 {{ inventoryTarget?.remainingGrams }} 克</p>
+      <el-form label-width="90px" class="mt12">
+        <el-form-item label="实盘克数"><el-input v-model="inventoryForm.actualGrams" /></el-form-item>
+        <el-form-item label="备注"><el-input v-model="inventoryForm.remark" placeholder="选填" /></el-form-item>
+      </el-form>
+      <p class="muted">系统将按“账面 − 实盘”生成一条调整流水，使台账剩余量与实物一致。</p>
+      <template #footer>
+        <el-button @click="inventoryVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="doInventory">确认盘点</el-button>
+      </template>
+    </el-dialog>
+    <el-dialog v-model="lossVisible" title="存茶报损" width="430px">
+      <p class="muted">{{ lossTarget?.canNo }} 罐 · {{ lossTarget?.teaName }}，当前剩余 {{ lossTarget?.remainingGrams }} 克</p>
+      <el-form label-width="90px" class="mt12">
+        <el-form-item label="报损克数"><el-input v-model="lossForm.grams" placeholder="不填默认全部剩余" /></el-form-item>
+        <el-form-item label="报损原因"><el-input v-model="lossForm.remark" placeholder="如受潮、打翻" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="lossVisible = false">取消</el-button>
+        <el-button type="warning" @click="doLoss">确认报损</el-button>
+      </template>
+    </el-dialog>
+
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
@@ -496,7 +604,7 @@ loadBase()
 function logout() { localStorage.clear(); router.push('/login') }
 async function runNotifyTasks() {
   const r = await api.post('/notifications/run-tasks')
-  ElMessage.success(`检查完成：开场提醒 ${r.startRemind} 条、释放提醒 ${r.releaseRemind} 条、超时 ${r.overtime} 条、存茶临期 ${r.teaExpire} 条`)
+  ElMessage.success(`检查完成：开场提醒 ${r.startRemind} 条、释放提醒 ${r.releaseRemind} 条、超时 ${r.overtime} 条、存茶临期 ${r.teaExpire} 条、爽约 ${r.noShow} 条`)
 }
 function onTabChange(name) {
   if (name === 'stats') nextTick(loadStats)
@@ -556,6 +664,28 @@ async function cancelBooking(row) {
   ElMessage.success(`已取消，退款 ￥${res.refundAmount}`)
   await loadBase()
 }
+// ---- 改约 ----
+const rescheduleVisible = ref(false), rescheduleRow = ref(null)
+const rescheduleForm = reactive({ roomId: null, range: [] })
+function openReschedule(row) {
+  rescheduleRow.value = row; rescheduleForm.roomId = row.roomId
+  rescheduleForm.range = [row.startTime, row.endTime]; rescheduleVisible.value = true
+}
+async function doReschedule() {
+  if (!rescheduleForm.range || rescheduleForm.range.length !== 2) return ElMessage.warning('请选择新时段')
+  const res = await api.post(`/bookings/${rescheduleRow.value.id}/reschedule`, {
+    roomId: rescheduleForm.roomId, startTime: rescheduleForm.range[0], endTime: rescheduleForm.range[1]
+  })
+  ElMessage.success('改约成功：' + res.message)
+  rescheduleVisible.value = false
+  await loadBase()
+}
+// ---- 临时离场 / 返回 ----
+async function toggleLeave(row, action) {
+  await api.post(`/sessions/${row.id}/${action}`)
+  ElMessage.success(action === 'leave' ? '已登记临时离场，计时继续' : '已返回，继续计时')
+  await loadBase()
+}
 
 // ---- 续时 ----
 const extendVisible = ref(false), extendInfo = ref(null), extendMinutes = ref(60), extendSession = ref(null)
@@ -587,11 +717,28 @@ async function doChangeRoom() {
 }
 
 // ---- 结算 ----
-const checkoutVisible = ref(false), checkoutSession = ref(null), checkoutForm = reactive({ endTime: '', payMethod: 'WALLET' })
+const checkoutVisible = ref(false), checkoutSession = ref(null)
+const checkoutForm = reactive({ endTime: '', payMethod: 'WALLET', couponId: null, manualDiscount: '', adjustReason: '' })
+const checkoutCoupons = ref([])
+const couponLabel = c => `${c.couponName}（${c.discountType === 2 ? (Number(c.faceValue) * 10).toFixed(1) + '折' : '减' + c.faceValue + '元'}，满${c.minAmount}可用）`
 const billVisible = ref(false), currentBill = ref(null)
-function openCheckout(row) { checkoutSession.value = row; checkoutForm.endTime = nowStr(30); checkoutVisible.value = true }
+async function openCheckout(row) {
+  checkoutSession.value = row
+  Object.assign(checkoutForm, { endTime: nowStr(30), payMethod: 'WALLET', couponId: null, manualDiscount: '', adjustReason: '' })
+  try {
+    const list = await api.get('/coupons', { params: { memberId: row.memberId } })
+    const now = new Date()
+    checkoutCoupons.value = list.filter(c => c.status === 0 && new Date(c.validFrom.replace(' ', 'T')) <= now && new Date(c.validTo.replace(' ', 'T')) >= now)
+  } catch (e) { checkoutCoupons.value = [] }
+  checkoutVisible.value = true
+}
 async function doCheckout() {
-  const res = await api.post(`/sessions/${checkoutSession.value.id}/checkout`, checkoutForm)
+  const payload = {
+    endTime: checkoutForm.endTime, payMethod: checkoutForm.payMethod, couponId: checkoutForm.couponId || null,
+    manualDiscount: canManage && checkoutForm.manualDiscount !== '' ? checkoutForm.manualDiscount : null,
+    adjustReason: checkoutForm.adjustReason
+  }
+  const res = await api.post(`/sessions/${checkoutSession.value.id}/checkout`, payload)
   ElMessage.success(`结算成功，实付 ￥${res.paidAmount}`)
   checkoutVisible.value = false
   currentBill.value = res; billVisible.value = true
@@ -648,6 +795,18 @@ async function doRecharge() {
   await api.post(`/members/${rechargeMember.value.id}/recharge`, rechargeForm)
   ElMessage.success('充值成功'); rechargeVisible.value = false; await loadBase()
 }
+const couponVisible = ref(false), couponMember = ref(null)
+const couponForm = reactive({ couponName: '', discountType: 1, faceValue: '', minAmount: '0', validDays: 30 })
+function openCoupon(row) {
+  couponMember.value = row
+  Object.assign(couponForm, { couponName: '', discountType: 1, faceValue: '', minAmount: '0', validDays: 30 })
+  couponVisible.value = true
+}
+async function doIssueCoupon() {
+  await api.post('/coupons', { memberId: couponMember.value.id, ...couponForm })
+  ElMessage.success('优惠券已发放')
+  couponVisible.value = false
+}
 const txnVisible = ref(false), txnMember = ref(null), txnList = ref([])
 async function openMemberTxns(row) {
   txnMember.value = row; txnList.value = await api.get(`/members/${row.id}/transactions`); txnVisible.value = true
@@ -669,6 +828,33 @@ async function doConsume() {
   const res = await api.post(`/tea/${consumeTarget.value.id}/consume`, consumeForm)
   ElMessage.success('已取用，剩余 ' + res.remainingGrams + ' 克'); consumeVisible.value = false; await loadBase()
 }
+const renewVisible = ref(false), renewTarget = ref(null), renewDays = ref(90)
+function openRenew(row) { renewTarget.value = row; renewDays.value = 90; renewVisible.value = true }
+async function doRenew() {
+  await api.post(`/tea/${renewTarget.value.id}/renew`, { days: renewDays.value })
+  ElMessage.success('续存成功'); renewVisible.value = false; await loadBase()
+}
+async function doTakeBack(row) {
+  await ElMessageBox.confirm('确认顾客取回剩余茶叶？剩余量将清零并记为已取回。', '存茶取回', { type: 'warning' })
+  await api.post(`/tea/${row.id}/take-back`)
+  ElMessage.success('已登记取回'); await loadBase()
+}
+const inventoryVisible = ref(false), inventoryTarget = ref(null)
+const inventoryForm = reactive({ actualGrams: '', remark: '' })
+function openInventory(row) {
+  inventoryTarget.value = row; inventoryForm.actualGrams = String(row.remainingGrams); inventoryForm.remark = ''
+  inventoryVisible.value = true
+}
+async function doInventory() {
+  await api.post(`/tea/${inventoryTarget.value.id}/inventory`, inventoryForm)
+  ElMessage.success('盘点完成，已按实盘数调整台账'); inventoryVisible.value = false; await loadBase()
+}
+const lossVisible = ref(false), lossTarget = ref(null), lossForm = reactive({ grams: '', remark: '' })
+function openLoss(row) { lossTarget.value = row; lossForm.grams = ''; lossForm.remark = ''; lossVisible.value = true }
+async function doLoss() {
+  await api.post(`/tea/${lossTarget.value.id}/loss`, lossForm)
+  ElMessage.success('报损已登记'); lossVisible.value = false; await loadBase()
+}
 const usagesVisible = ref(false), usageTarget = ref(null), usageList = ref([])
 async function openTeaUsages(row) {
   usageTarget.value = row; usageList.value = await api.get(`/tea/${row.id}/usages`); usagesVisible.value = true
@@ -678,9 +864,12 @@ async function openTeaUsages(row) {
 const statRange = ref([nowStr(-6 * 1440).slice(0, 10), nowStr().slice(0, 10)])
 const stats = ref(null)
 const chartDaily = ref(null), chartRoom = ref(null), chartHour = ref(null)
+const opLogs = ref([])
 let chartInstances = []
+async function loadLogs() { try { opLogs.value = await api.get('/logs', { params: { limit: 30 } }) } catch (e) {} }
 async function loadStats() {
   stats.value = await api.get('/stats/overview', { params: { from: statRange.value?.[0], to: statRange.value?.[1] } })
+  if (canManage) loadLogs()
   await nextTick()
   renderCharts()
 }

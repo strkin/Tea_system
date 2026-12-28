@@ -23,7 +23,10 @@
             </div>
             <div class="muted mt8" v-if="member.giftExpireAt">赠送金额有效期至 {{ member.giftExpireAt }}</div>
           </div>
-          <el-button size="small" @click="openMyTxns">余额流水</el-button>
+          <span>
+            <el-button size="small" @click="openMyTxns">余额流水</el-button>
+            <el-button size="small" @click="openMyCoupons">优惠券</el-button>
+          </span>
         </div>
       </div>
 
@@ -59,11 +62,13 @@
             <div class="card-title">正在使用</div>
             <div v-for="s in mySessions" :key="s.id" class="tea-card">
               <div class="flex" style="justify-content:space-between">
-                <b>{{ s.roomName }} · {{ s.status === 5 ? '已超时' : '使用中' }}</b>
-                <el-tag size="small" :type="s.status === 5 ? 'danger' : 'success'">{{ s.status === 5 ? '已超时' : '计时中' }}</el-tag>
+                <b>{{ s.roomName }} · {{ sessionLabel(s.status) }}</b>
+                <el-tag size="small" :type="s.status === 5 ? 'danger' : s.status === 2 ? 'warning' : 'success'">{{ sessionLabel(s.status) }}</el-tag>
               </div>
               <div class="muted mt8">核销时间：{{ s.checkinTime }}　预计释放：{{ s.expectedReleaseTime }}</div>
               <div class="flex mt8">
+                <el-button v-if="s.status === 1" size="small" plain @click="toggleLeave(s, 'leave')">临时离场</el-button>
+                <el-button v-if="s.status === 2" size="small" type="success" plain @click="toggleLeave(s, 'return')">返回</el-button>
                 <el-button size="small" @click="doExtend(s, 30)">续 30 分钟</el-button>
                 <el-button size="small" @click="doExtend(s, 60)">续 60 分钟</el-button>
                 <el-button size="small" type="warning" @click="openCheckout(s)">退厢结账</el-button>
@@ -84,13 +89,14 @@
               <el-table-column label="状态" width="82">
                 <template #default="{ row }"><el-tag size="small" :type="bookingTag(row.status)">{{ bookingStatus(row.status) }}</el-tag></template>
               </el-table-column>
-              <el-table-column label="操作" min-width="170">
+              <el-table-column label="操作" min-width="220">
                 <template #default="{ row }">
                   <template v-if="row.status === 0">
                     <el-button size="small" type="primary" @click="pay(row, 'WALLET')">余额支付</el-button>
                     <el-button size="small" @click="pay(row, 'ONLINE')">在线支付</el-button>
                   </template>
                   <el-button v-if="row.status === 1" size="small" type="success" @click="checkin(row)">扫码核销(模拟)</el-button>
+                  <el-button v-if="row.status === 0 || row.status === 1" size="small" @click="openReschedule(row)">改约</el-button>
                   <el-button v-if="row.status === 0 || row.status === 1" size="small" danger plain @click="cancel(row)">取消</el-button>
                   <span v-if="row.status >= 2 && row.status <= 4" class="muted">
                     {{ row.status === 2 ? '入场码 ' + row.entryCode : row.status === 4 && row.refundAmount > 0 ? '已退 ￥' + row.refundAmount : '—' }}
@@ -163,6 +169,11 @@
             <el-radio value="ONLINE">在线支付（模拟）</el-radio>
           </el-radio-group>
         </el-form-item>
+        <el-form-item label="优惠券">
+          <el-select v-model="checkoutForm.couponId" clearable placeholder="不使用优惠券" style="width:100%">
+            <el-option v-for="c in usableCoupons" :key="c.id" :label="couponLabel(c)" :value="c.id" />
+          </el-select>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="checkoutVisible = false">取消</el-button>
@@ -193,12 +204,42 @@
       </el-table>
     </el-dialog>
 
+    <el-dialog v-model="couponVisible" title="我的优惠券" width="580px">
+      <div v-if="!myCoupons.length" class="muted" style="text-align:center;padding:20px 0">暂无优惠券</div>
+      <div v-for="c in myCoupons" :key="c.id" class="tea-card">
+        <div class="flex" style="justify-content:space-between">
+          <b>{{ c.couponName }}</b>
+          <el-tag size="small" :type="c.status === 0 ? 'success' : 'info'">{{ c.status === 0 ? '可使用' : c.status === 1 ? '已使用' : '已过期' }}</el-tag>
+        </div>
+        <div class="muted mt8">{{ couponLabel(c) }}<br />有效期 {{ c.validFrom }} ~ {{ c.validTo }}</div>
+      </div>
+    </el-dialog>
+
+    <el-dialog v-model="rescheduleVisible" title="改约" width="470px">
+      <p class="muted">原时段：{{ rescheduleRow?.startTime }} ~ {{ rescheduleRow?.endTime }}</p>
+      <el-form label-width="90px" class="mt12">
+        <el-form-item label="改约包厢">
+          <el-select v-model="rescheduleForm.roomId" style="width:100%">
+            <el-option v-for="r in rooms" :key="r.id" :label="r.roomName + '（' + r.roomType + '）'" :value="r.id" :disabled="r.status === 3" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="新时段">
+          <el-date-picker v-model="rescheduleForm.range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss" :default-time="defaultTimes" style="width:100%" />
+        </el-form-item>
+      </el-form>
+      <p class="muted">改约后按新时段重新计价，多退少补；已核销订单不可改约。</p>
+      <template #footer>
+        <el-button @click="rescheduleVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="doReschedule">确认改约</el-button>
+      </template>
+    </el-dialog>
+
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { reactive, ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
@@ -219,6 +260,14 @@ const nowStr = (offset = 0) => {
 const bookingStatus = s => ({ 0: '待支付', 1: '已支付', 2: '已核销', 3: '已完成', 4: '已取消', 5: '已爽约' }[s] || '—')
 const bookingTag = s => ({ 0: 'warning', 1: 'primary', 2: 'success', 3: 'success', 4: 'info', 5: 'danger' }[s] || 'info')
 const segType = t => ({ 1: '分时', 2: '包段', 3: '阶梯', 4: '起步补差', 5: '换厢结转' }[t] || t)
+const sessionLabel = s => ({ 1: '使用中', 2: '临时离场', 3: '待结算', 4: '已结算', 5: '已超时' }[s] || '—')
+const couponLabel = c => `${c.couponName}（${c.discountType === 2 ? (Number(c.faceValue) * 10).toFixed(1) + '折' : '减' + c.faceValue + '元'}，满${c.minAmount}可用）`
+const isCouponUsable = c => {
+  if (c.status !== 0) return false
+  const now = new Date()
+  return new Date(c.validFrom.replace(' ', 'T')) <= now && new Date(c.validTo.replace(' ', 'T')) >= now
+}
+const usableCoupons = computed(() => myCoupons.value.filter(isCouponUsable))
 
 async function loadMember() {
   try { member.value = await api.get('/members/me') } catch (e) {}
@@ -228,11 +277,13 @@ async function loadBookings() { try { myBookings.value = await api.get('/booking
 async function loadSessions() { try { mySessions.value = await api.get('/sessions/active') } catch (e) {} }
 async function loadBills() { try { myBills.value = await api.get('/bills') } catch (e) {} }
 async function loadTea() { try { myTea.value = await api.get('/tea') } catch (e) {} }
+async function loadRooms() { try { rooms.value = await api.get('/rooms') } catch (e) {} }
+async function loadCoupons() { try { myCoupons.value = await api.get('/coupons/me') } catch (e) {} }
 function onTabChange(name) {
   if (name === 'orders') { loadBookings(); loadSessions(); loadBills(); }
   if (name === 'tea') loadTea()
 }
-onMounted(() => { loadAll(); range.value = [nextHalfHour(), addHours(nextHalfHour(), 2)]; loadTea() })
+onMounted(() => { loadAll(); loadRooms(); loadCoupons(); range.value = [nextHalfHour(), addHours(nextHalfHour(), 2)]; loadTea() })
 function nextHalfHour() {
   const d = new Date(Date.now() + 30 * 60000)
   d.setMinutes(d.getMinutes() >= 30 ? 30 : 0, 0, 0)
@@ -246,7 +297,7 @@ function addHours(s, h) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:00`
 }
 
-const myBookings = ref([]), mySessions = ref([]), myBills = ref([]), myTea = ref([])
+const myBookings = ref([]), mySessions = ref([]), myBills = ref([]), myTea = ref([]), rooms = ref([]), myCoupons = ref([])
 const searched = ref(false), availRooms = ref([])
 async function searchRooms() {
   if (!range.value || range.value.length !== 2) return ElMessage.warning('请选择起止时间')
@@ -287,11 +338,43 @@ async function doExtend(s, minutes) {
   await api.post(`/sessions/${s.id}/extend`, { minutes })
   ElMessage.success('续时成功'); await loadSessions()
 }
-const checkoutVisible = ref(false), checkoutSession = ref(null), checkoutForm = reactive({ endTime: '', payMethod: 'WALLET' })
-function openCheckout(s) { checkoutSession.value = s; checkoutForm.endTime = nowStr(); checkoutForm.payMethod = 'WALLET'; checkoutVisible.value = true }
+async function toggleLeave(s, action) {
+  await api.post(`/sessions/${s.id}/${action}`)
+  ElMessage.success(action === 'leave' ? '已登记临时离场，计时继续' : '已返回，继续计时')
+  await loadSessions()
+}
+// ---- 优惠券 ----
+const couponVisible = ref(false)
+async function openMyCoupons() { await loadCoupons(); couponVisible.value = true }
+// ---- 改约 ----
+const rescheduleVisible = ref(false), rescheduleRow = ref(null)
+const rescheduleForm = reactive({ roomId: null, range: [] })
+function openReschedule(row) {
+  rescheduleRow.value = row; rescheduleForm.roomId = row.roomId
+  rescheduleForm.range = [row.startTime, row.endTime]; rescheduleVisible.value = true
+}
+async function doReschedule() {
+  if (!rescheduleForm.range || rescheduleForm.range.length !== 2) return ElMessage.warning('请选择新时段')
+  const res = await api.post(`/bookings/${rescheduleRow.value.id}/reschedule`, {
+    roomId: rescheduleForm.roomId, startTime: rescheduleForm.range[0], endTime: rescheduleForm.range[1]
+  })
+  ElMessage.success('改约成功：' + res.message)
+  rescheduleVisible.value = false
+  await loadAll()
+}
+const checkoutVisible = ref(false), checkoutSession = ref(null)
+const checkoutForm = reactive({ endTime: '', payMethod: 'WALLET', couponId: null })
+async function openCheckout(s) {
+  checkoutSession.value = s
+  Object.assign(checkoutForm, { endTime: nowStr(), payMethod: 'WALLET', couponId: null })
+  await loadCoupons()
+  checkoutVisible.value = true
+}
 const billVisible = ref(false), currentBill = ref(null)
 async function doCheckout() {
-  const res = await api.post(`/sessions/${checkoutSession.value.id}/checkout`, checkoutForm)
+  const res = await api.post(`/sessions/${checkoutSession.value.id}/checkout`, {
+    endTime: checkoutForm.endTime, payMethod: checkoutForm.payMethod, couponId: checkoutForm.couponId || null
+  })
   ElMessage.success(`结账成功，实付 ￥${res.paidAmount}`)
   checkoutVisible.value = false
   currentBill.value = res; billVisible.value = true

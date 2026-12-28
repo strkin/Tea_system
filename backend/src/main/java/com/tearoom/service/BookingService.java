@@ -30,6 +30,7 @@ public class BookingService {
     private final BillingService billingService;
     private final SeatLockService seatLockService;
     private final NotificationService notificationService;
+    private final OperationLogService logService;
 
     public Map<String, Object> quote(Long roomId, LocalDateTime start, LocalDateTime end, boolean usePackage, Long memberId) {
         Member m = memberId == null ? null : memberMapper.selectById(memberId);
@@ -145,13 +146,18 @@ public class BookingService {
         if (b.getStatus() != 0) throw new BizException("当前订单状态不允许支付");
         Long operatorId = user.isCustomer() ? null : user.id();
         String method = payMethod == null ? "ONLINE" : payMethod.toUpperCase();
-        if ("WALLET".equals(method)) {
-            walletService.deduct(b.getMemberId(), b.getTotalAmount(), null, b.getId(), operatorId, "订厢支付");
+        BigDecimal total = b.getTotalAmount() == null ? BigDecimal.ZERO : b.getTotalAmount();
+        BigDecimal paid = b.getPaidAmount() == null ? BigDecimal.ZERO : b.getPaidAmount();
+        BigDecimal due = total.subtract(paid).setScale(2, RoundingMode.HALF_UP);
+        if (due.compareTo(BigDecimal.ZERO) <= 0) {
+            due = BigDecimal.ZERO;
+        } else if ("WALLET".equals(method)) {
+            walletService.deduct(b.getMemberId(), due, null, b.getId(), operatorId, "订厢支付");
             b.setPayMethod(2);
         } else {
             b.setPayMethod(1); // 在线支付（演示环境模拟支付成功）
         }
-        b.setPaidAmount(b.getTotalAmount());
+        b.setPaidAmount(paid.add(due));
         b.setStatus(1);
         b.setUpdatedAt(LocalDateTime.now());
         bookingMapper.updateById(b);
@@ -170,8 +176,9 @@ public class BookingService {
         long mins = Duration.between(LocalDateTime.now(), b.getStartTime()).toMinutes();
         double ratio = mins >= 240 ? 1.0 : (mins >= 120 ? 0.5 : 0.0);
         BigDecimal refund = BigDecimal.ZERO;
-        if (b.getStatus() == 1 && b.getPaidAmount() != null) {
-            refund = b.getPaidAmount().multiply(new BigDecimal(ratio)).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal paid = b.getPaidAmount() == null ? BigDecimal.ZERO : b.getPaidAmount();
+        if (paid.compareTo(BigDecimal.ZERO) > 0) {
+            refund = paid.multiply(new BigDecimal(ratio)).setScale(2, RoundingMode.HALF_UP);
             if (refund.compareTo(BigDecimal.ZERO) > 0 && b.getPayMethod() != null && b.getPayMethod() == 2) {
                 walletService.refund(b.getMemberId(), refund, b.getId(), "取消订厢退款");
             }
@@ -185,10 +192,102 @@ public class BookingService {
         Booking enriched = enrichOne(b);
         notificationService.notifyMember(b.getMemberId(), "CANCEL", "订厢已取消",
                 "您预订的「" + enriched.getRoomName() + "」已取消" + (refund.compareTo(BigDecimal.ZERO) > 0 ? "，退款 ￥" + refund + " 已按规则处理" : "") + "。", null);
+        logService.log(user, "CANCEL_BOOKING", "BOOKING", b.getId(), "取消订厢「" + enriched.getRoomName() + "」，已付 " + paid + "，退款 " + refund + "，原因：" + b.getCancelReason());
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("refundAmount", refund);
         res.put("refundRatio", ratio);
         res.put("booking", enriched);
+        return res;
+    }
+
+    // ---------- 改约 ----------
+    @Transactional
+    public Map<String, Object> reschedule(Long bookingId, Map<String, Object> body, LoginUser user) {
+        Booking b0 = bookingMapper.selectById(bookingId);
+        if (b0 == null) throw new BizException("订厢单不存在");
+        if (user.isCustomer() && !Objects.equals(b0.getMemberId(), user.memberId())) throw new BizException("无权操作他人订单");
+        if (b0.getStatus() != 0 && b0.getStatus() != 1) throw new BizException("仅未核销的订厢单可以改约");
+        Long newRoomId = toLong(body.get("roomId"));
+        if (newRoomId == null) newRoomId = b0.getRoomId();
+        LocalDateTime start = Dates.parse(body.get("startTime") == null ? null : String.valueOf(body.get("startTime")));
+        LocalDateTime end = Dates.parse(body.get("endTime") == null ? null : String.valueOf(body.get("endTime")));
+        if (start == null || end == null || !end.isAfter(start)) throw new BizException("请选择正确的改约起止时间");
+        if (start.getSecond() != 0 || start.getNano() != 0 || end.getSecond() != 0 || end.getNano() != 0
+                || start.getMinute() % 30 != 0 || end.getMinute() % 30 != 0)
+            throw new BizException("改约时间需为 30 分钟的整数倍");
+        if (!start.isAfter(LocalDateTime.now())) throw new BizException("改约时间必须晚于当前时间");
+        final Long lockRoomId = newRoomId;
+        List<Long> lockIds = new ArrayList<>(Arrays.asList(b0.getRoomId(), lockRoomId));
+        return seatLockService.execute(lockIds, 8000L, () -> rescheduleInternal(bookingId, lockRoomId, start, end, user));
+    }
+
+    private Map<String, Object> rescheduleInternal(Long bookingId, Long newRoomId, LocalDateTime start, LocalDateTime end, LoginUser user) {
+        Booking b = bookingMapper.selectById(bookingId);
+        if (b.getStatus() != 0 && b.getStatus() != 1) throw new BizException("仅未核销的订厢单可以改约");
+        Room room = roomMapper.selectById(newRoomId);
+        if (room == null) throw new BizException("目标包厢不存在");
+        if (room.getStatus() == 3) throw new BizException("目标包厢维护中，暂不可改约");
+        Member member = memberMapper.selectById(b.getMemberId());
+        BigDecimal rate = member == null || member.getDiscountRate() == null ? BigDecimal.ONE : member.getDiscountRate();
+        boolean usePkg = b.getUsePackage() != null && b.getUsePackage() == 1;
+        BillingService.CalcResult calc = billingService.calc(newRoomId, start, end, usePkg, rate);
+        BigDecimal newTotal = calc.getPayableAmount();
+        BigDecimal paid = b.getPaidAmount() == null ? BigDecimal.ZERO : b.getPaidAmount();
+        BigDecimal oldTotal = b.getTotalAmount() == null ? BigDecimal.ZERO : b.getTotalAmount();
+
+        // 先释放旧占位，再占用新时段（同一事务内，如新时段冲突会整体回滚恢复旧占位）
+        slotMapper.delete(new LambdaQueryWrapper<BookingSlot>().eq(BookingSlot::getBookingId, b.getId()));
+        try {
+            LocalDateTime t = start;
+            while (t.isBefore(end)) {
+                BookingSlot s = new BookingSlot();
+                s.setBookingId(b.getId());
+                s.setRoomId(newRoomId);
+                s.setSlotStart(t);
+                s.setSlotMinutes(30);
+                slotMapper.insert(s);
+                t = t.plusMinutes(30);
+            }
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BizException(409, "新时段已被预订，请重新选择");
+        }
+
+        String diffMsg;
+        if (b.getStatus() == 1) {
+            BigDecimal diff = newTotal.subtract(paid).setScale(2, RoundingMode.HALF_UP);
+            if (diff.compareTo(BigDecimal.ZERO) > 0) {
+                b.setStatus(0); // 需补差支付
+                diffMsg = "改约后金额增加，需补差 ￥" + diff;
+            } else if (diff.compareTo(BigDecimal.ZERO) < 0) {
+                BigDecimal refund = diff.negate();
+                if (b.getPayMethod() != null && b.getPayMethod() == 2) {
+                    walletService.refund(b.getMemberId(), refund, b.getId(), "改约退差");
+                }
+                b.setRefundAmount((b.getRefundAmount() == null ? BigDecimal.ZERO : b.getRefundAmount()).add(refund));
+                b.setPaidAmount(newTotal);
+                diffMsg = "改约后金额减少，已退差 ￥" + refund;
+            } else {
+                diffMsg = "改约后金额不变";
+            }
+        } else {
+            diffMsg = "原订单未支付，请按新金额支付";
+        }
+        b.setRoomId(newRoomId);
+        b.setStartTime(start);
+        b.setEndTime(end);
+        b.setTotalAmount(newTotal);
+        b.setUpdatedAt(LocalDateTime.now());
+        bookingMapper.updateById(b);
+        Booking enriched = enrichOne(b);
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
+        logService.log(user, "RESCHEDULE", "BOOKING", b.getId(),
+                "改约至「" + room.getRoomName() + "」" + start.format(fmt) + " ~ " + end.format(fmt) + "，原金额 " + oldTotal + "，新金额 " + newTotal + "；" + diffMsg);
+        notificationService.notifyMember(b.getMemberId(), "RESCHEDULE", "改约成功",
+                "您已改约至「" + room.getRoomName() + "」" + start.format(fmt) + " ~ " + end.format(fmt) + "，应付 ￥" + newTotal + "（" + diffMsg + "）。", null);
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("booking", enriched);
+        res.put("newTotal", newTotal);
+        res.put("message", diffMsg);
         return res;
     }
 

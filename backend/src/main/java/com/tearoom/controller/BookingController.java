@@ -46,6 +46,11 @@ public class BookingController {
         return Result.ok(bookingService.pay(id, method, AuthContext.get()));
     }
 
+    @PostMapping("/{id}/reschedule")
+    public Result<Map<String, Object>> reschedule(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        return Result.ok(bookingService.reschedule(id, body, AuthContext.get()));
+    }
+
     @PostMapping("/{id}/cancel")
     public Result<Map<String, Object>> cancel(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
         String reason = body == null || body.get("reason") == null ? null : String.valueOf(body.get("reason"));

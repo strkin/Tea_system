@@ -12,6 +12,7 @@ import com.tearoom.mapper.PackageRuleMapper;
 import com.tearoom.mapper.PriceRuleMapper;
 import com.tearoom.mapper.RoomMapper;
 import com.tearoom.service.BillingService;
+import com.tearoom.service.OperationLogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,6 +29,7 @@ public class RoomController {
     private final PriceRuleMapper priceRuleMapper;
     private final PackageRuleMapper packageRuleMapper;
     private final BillingService billingService;
+    private final OperationLogService logService;
 
     private void requireManager() {
         if (!AuthContext.get().isManager()) throw new BizException(403, "仅店长可进行该操作");
@@ -52,6 +54,7 @@ public class RoomController {
         r.setSortNo(Params.toInt(body.get("sortNo")) == null ? 99 : Params.toInt(body.get("sortNo")));
         r.setRemark(body.get("remark") == null ? null : String.valueOf(body.get("remark")));
         roomMapper.insert(r);
+        logService.log(AuthContext.get(), "ROOM_ADD", "ROOM", r.getId(), "新增包厢「" + r.getRoomName() + "」编号 " + r.getRoomNo());
         return Result.ok(roomMapper.selectById(r.getId()));
     }
 
@@ -67,6 +70,7 @@ public class RoomController {
         if (body.containsKey("remark")) r.setRemark(body.get("remark") == null ? null : String.valueOf(body.get("remark")));
         if (body.get("sortNo") != null) r.setSortNo(Params.toInt(body.get("sortNo")));
         roomMapper.updateById(r);
+        logService.log(AuthContext.get(), "ROOM_UPDATE", "ROOM", id, "修改包厢「" + r.getRoomName() + "」信息");
         return Result.ok(roomMapper.selectById(id));
     }
 
@@ -76,8 +80,10 @@ public class RoomController {
         if (status != 0 && status != 3) throw new BizException("仅支持设置为空闲(0)或维护中(3)");
         Room r = roomMapper.selectById(id);
         if (r == null) throw new BizException("包厢不存在");
+        int old = r.getStatus() == null ? 0 : r.getStatus();
         r.setStatus(status);
         roomMapper.updateById(r);
+        logService.log(AuthContext.get(), "ROOM_STATUS", "ROOM", id, "包厢「" + r.getRoomName() + "」状态 " + old + " → " + status + (status == 3 ? "（设为维护）" : "（恢复营业）"));
         return Result.ok(r);
     }
 
@@ -118,13 +124,17 @@ public class RoomController {
         r.setEffectiveFrom(LocalDate.now());
         r.setStatus(1);
         priceRuleMapper.insert(r);
+        logService.log(AuthContext.get(), "PRICE_RULE_ADD", "PRICE_RULE", r.getId(), "包厢 " + id + " 新增分时规则：星期类型 " + r.getDayType() + "，时段 " + r.getStartTime() + "-" + r.getEndTime() + "，单价 " + r.getUnitPrice());
         return Result.ok(r);
     }
 
     @DeleteMapping("/price-rules/{ruleId}")
     public Result<Void> deleteRule(@PathVariable Long ruleId) {
         requireManager();
+        PriceRule old = priceRuleMapper.selectById(ruleId);
         priceRuleMapper.deleteById(ruleId);
+        logService.log(AuthContext.get(), "PRICE_RULE_DELETE", "PRICE_RULE", ruleId,
+                old == null ? "删除分时规则" : "删除包厢 " + old.getRoomId() + " 分时规则：" + old.getStartTime() + "-" + old.getEndTime() + "，单价 " + old.getUnitPrice());
         return Result.ok();
     }
 
@@ -145,6 +155,8 @@ public class RoomController {
         p.setEffectiveFrom(LocalDate.now());
         p.setStatus(1);
         if (isNew) packageRuleMapper.insert(p); else packageRuleMapper.updateById(p);
+        logService.log(AuthContext.get(), "PACKAGE_RULE_SAVE", "PACKAGE_RULE", p.getId(),
+                "包厢 " + id + " 包段规则：包段 " + p.getPackageHours() + " 小时 / " + p.getPackagePrice() + " 元，阶梯 " + p.getStepMinutes() + " 分钟 / " + p.getStepPrice() + " 元，起步价 " + p.getStartPrice() + "，最低消费 " + p.getMinSpend());
         return Result.ok(p);
     }
 }

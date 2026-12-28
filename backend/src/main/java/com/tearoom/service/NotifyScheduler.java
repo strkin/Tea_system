@@ -24,6 +24,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class NotifyScheduler {
     private final BookingMapper bookingMapper;
+    private final BookingSlotMapper slotMapper;
     private final UsageSessionMapper sessionMapper;
     private final SessionEventMapper eventMapper;
     private final RoomMapper roomMapper;
@@ -36,7 +37,8 @@ public class NotifyScheduler {
     public void scheduledRun() {
         try {
             Map<String, Object> r = runAll();
-            int total = (int) r.get("startRemind") + (int) r.get("releaseRemind") + (int) r.get("overtime") + (int) r.get("teaExpire");
+            int total = (int) r.get("startRemind") + (int) r.get("releaseRemind") + (int) r.get("overtime")
+                    + (int) r.get("teaExpire") + (int) r.get("noShow");
             if (total > 0) log.info("通知定时任务完成：{}", r);
         } catch (Exception e) {
             log.warn("通知定时任务执行失败：{}", e.getMessage());
@@ -49,7 +51,30 @@ public class NotifyScheduler {
         res.put("releaseRemind", releaseRemind());
         res.put("overtime", overtimeCheck());
         res.put("teaExpire", teaExpireRemind());
+        res.put("noShow", noShowCheck());
         return res;
+    }
+
+    /** 迟到爽约处理：已支付未核销、超过开场保留时间（30 分钟）的订厢自动标记爽约并释放时段 */
+    public int noShowCheck() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime cutoff = now.minusMinutes(30);
+        List<Booking> list = bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getStatus, 1).lt(Booking::getStartTime, cutoff));
+        int added = 0;
+        for (Booking b : list) {
+            b.setStatus(5);
+            b.setUpdatedAt(now);
+            bookingMapper.updateById(b);
+            slotMapper.delete(new LambdaQueryWrapper<BookingSlot>().eq(BookingSlot::getBookingId, b.getId()));
+            Room room = roomMapper.selectById(b.getRoomId());
+            String roomName = room == null ? "包厢" : room.getRoomName();
+            boolean ok = notificationService.notifyOnce("MEMBER", b.getMemberId(), "NO_SHOW", "订厢已爽约",
+                    "您预订的「" + roomName + "」超过开场保留时间（30 分钟）仍未到店核销，订单已标记为爽约并释放包厢，已付费用按退改规则不予退还。",
+                    "noshow_" + b.getId());
+            if (ok) added++;
+        }
+        return added;
     }
 
     /** 开场前 30 分钟提醒已支付未核销的订厢 */

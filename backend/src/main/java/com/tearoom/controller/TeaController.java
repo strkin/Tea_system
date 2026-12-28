@@ -50,4 +50,32 @@ public class TeaController {
     public Result<List<TeaUsage>> usages(@PathVariable Long id) {
         return Result.ok(teaService.usages(id, AuthContext.get()));
     }
+
+    @PostMapping("/{id}/renew")
+    public Result<TeaStorage> renew(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        requireStaff();
+        return Result.ok(teaService.renew(id, Params.toInt(body.get("days")), AuthContext.get()));
+    }
+
+    @PostMapping("/{id}/take-back")
+    public Result<TeaStorage> takeBack(@PathVariable Long id) {
+        requireStaff();
+        return Result.ok(teaService.takeBack(id, AuthContext.get()));
+    }
+
+    @PostMapping("/{id}/loss")
+    public Result<TeaStorage> loss(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        requireStaff();
+        BigDecimal grams = body == null ? null : Params.toDec(body.get("grams"));
+        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        return Result.ok(teaService.loss(id, grams, remark, AuthContext.get()));
+    }
+
+    @PostMapping("/{id}/inventory")
+    public Result<TeaStorage> inventory(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        requireStaff();
+        BigDecimal actual = Params.toDec(body.get("actualGrams"));
+        String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        return Result.ok(teaService.inventory(id, actual, remark, AuthContext.get()));
+    }
 }

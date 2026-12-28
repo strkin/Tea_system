@@ -36,10 +36,14 @@
       <div class="sum">
         <div><span>原价</span><b>￥{{ bill.originalAmount }}</b></div>
         <div><span>会员折扣</span><b>-￥{{ bill.memberDiscount }}</b></div>
+        <div v-if="Number(bill.couponDiscount) > 0"><span>优惠券</span><b>-￥{{ bill.couponDiscount }}</b></div>
+        <div v-if="Number(bill.manualDiscount) > 0"><span>人工减免</span><b>-￥{{ bill.manualDiscount }}</b></div>
         <div><span>应付</span><b>￥{{ bill.payableAmount }}</b></div>
         <div><span>实付</span><b style="color:#14524c">￥{{ bill.paidAmount }}</b></div>
       </div>
-      <p class="muted mt8">支付方式：{{ bill.payMethod === 2 ? '储值账户（优先扣赠送金额）' : bill.payMethod === 1 ? '在线支付（演示模拟）' : '—' }}</p>
+      <p class="muted mt8">支付方式：{{ bill.payMethod === 2 ? '储值账户（优先扣赠送金额）' : bill.payMethod === 1 ? '在线支付（演示模拟）' : '—' }}
+        <span v-if="bill.adjustReason">　减免原因：{{ bill.adjustReason }}</span>
+      </p>
     </template>
   </el-dialog>
 </template>

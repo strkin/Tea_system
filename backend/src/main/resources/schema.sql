@@ -145,6 +145,8 @@ CREATE TABLE IF NOT EXISTS t_bill (
   member_discount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   coupon_discount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   manual_discount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  adjust_reason VARCHAR(255) NULL,
+  adjust_by BIGINT NULL,
   payable_amount DECIMAL(10,2) NOT NULL,
   paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   pay_method TINYINT NULL COMMENT '1在线 2储值 3组合',
@@ -243,3 +245,20 @@ CREATE TABLE IF NOT EXISTS t_notification (
   UNIQUE KEY uk_notify_dedupe (type, ref_key),
   KEY idx_notify_receiver (receiver_type, receiver_id, read_flag)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='站内消息通知表';
+
+CREATE TABLE IF NOT EXISTS t_coupon (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  coupon_code VARCHAR(32) NOT NULL UNIQUE,
+  member_id BIGINT NOT NULL,
+  coupon_name VARCHAR(50) NOT NULL,
+  discount_type TINYINT NOT NULL COMMENT '1满减 2折扣',
+  face_value DECIMAL(10,2) NOT NULL COMMENT '满减金额或折扣率（如 0.90）',
+  min_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '使用门槛',
+  status TINYINT NOT NULL DEFAULT 0 COMMENT '0未使用 1已使用 2已过期',
+  valid_from DATETIME NOT NULL,
+  valid_to DATETIME NOT NULL,
+  used_bill_id BIGINT NULL,
+  used_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_coupon_member (member_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='优惠券表';
