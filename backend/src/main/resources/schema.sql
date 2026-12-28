@@ -1,0 +1,231 @@
+-- 共享茶室包厢计时收费系统 数据库结构（MySQL 8.0）
+CREATE TABLE IF NOT EXISTS t_staff (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(30) NOT NULL UNIQUE,
+  password_hash VARCHAR(100) NOT NULL,
+  staff_name VARCHAR(30) NOT NULL,
+  role VARCHAR(20) NOT NULL COMMENT 'STORE_MANAGER / CLERK',
+  phone VARCHAR(20) NULL,
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='员工表';
+
+CREATE TABLE IF NOT EXISTS t_member (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  phone VARCHAR(20) NOT NULL UNIQUE,
+  password_hash VARCHAR(100) NOT NULL,
+  nickname VARCHAR(50) NOT NULL,
+  member_level TINYINT NOT NULL DEFAULT 1,
+  discount_rate DECIMAL(4,2) NOT NULL DEFAULT 1.00,
+  principal_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  gift_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  gift_expire_at DATETIME NULL,
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会员表';
+
+CREATE TABLE IF NOT EXISTS t_room (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  room_no VARCHAR(20) NOT NULL UNIQUE,
+  room_name VARCHAR(50) NOT NULL,
+  room_type VARCHAR(20) NOT NULL,
+  capacity INT NOT NULL,
+  equipment VARCHAR(255) NULL,
+  status TINYINT NOT NULL DEFAULT 0 COMMENT '0空闲 1订厢锁定 2在用 3维护中',
+  sort_no INT NOT NULL DEFAULT 0,
+  remark VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='包厢表';
+
+CREATE TABLE IF NOT EXISTS t_price_rule (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  room_id BIGINT NOT NULL,
+  day_type TINYINT NOT NULL COMMENT '1工作日 2周末 3节假日',
+  period_type TINYINT NOT NULL COMMENT '1闲时 2忙时',
+  start_time TIME NOT NULL,
+  end_time TIME NOT NULL,
+  unit_price DECIMAL(10,2) NOT NULL,
+  effective_from DATE NOT NULL,
+  effective_to DATE NULL,
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_price_room (room_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='分时单价规则表';
+
+CREATE TABLE IF NOT EXISTS t_package_rule (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  room_id BIGINT NOT NULL,
+  package_hours DECIMAL(4,1) NOT NULL,
+  package_price DECIMAL(10,2) NOT NULL,
+  step_minutes INT NOT NULL DEFAULT 30,
+  step_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  start_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  min_spend DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  effective_from DATE NOT NULL,
+  effective_to DATE NULL,
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_package_room (room_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='包段与阶梯规则表';
+
+CREATE TABLE IF NOT EXISTS t_booking (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  booking_no VARCHAR(32) NOT NULL UNIQUE,
+  member_id BIGINT NOT NULL,
+  room_id BIGINT NOT NULL,
+  start_time DATETIME NOT NULL,
+  end_time DATETIME NOT NULL,
+  use_package TINYINT NOT NULL DEFAULT 0,
+  status TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付 1已支付 2已核销 3已完成 4已取消 5已爽约',
+  total_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  pay_method TINYINT NULL COMMENT '1在线 2储值',
+  deposit_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  entry_code VARCHAR(64) NOT NULL,
+  refund_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  cancel_reason VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_booking_room_time (room_id, start_time, end_time),
+  KEY idx_booking_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订厢单表';
+
+CREATE TABLE IF NOT EXISTS t_booking_slot (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  booking_id BIGINT NOT NULL,
+  room_id BIGINT NOT NULL,
+  slot_start DATETIME NOT NULL,
+  slot_minutes INT NOT NULL DEFAULT 30,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_room_slot (room_id, slot_start),
+  KEY idx_slot_booking (booking_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订厢时段占位表';
+
+CREATE TABLE IF NOT EXISTS t_usage_session (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  session_no VARCHAR(32) NOT NULL UNIQUE,
+  booking_id BIGINT NOT NULL,
+  room_id BIGINT NOT NULL,
+  member_id BIGINT NOT NULL,
+  checkin_time DATETIME NOT NULL,
+  billing_start_time DATETIME NOT NULL,
+  expected_release_time DATETIME NOT NULL,
+  checkout_time DATETIME NULL,
+  status TINYINT NOT NULL DEFAULT 1 COMMENT '1使用中 2临时离场 3待结算 4已结算 5已超时',
+  transfer_minutes INT NOT NULL DEFAULT 0,
+  transfer_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_session_booking (booking_id),
+  KEY idx_session_room_status (room_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='计时记录表';
+
+CREATE TABLE IF NOT EXISTS t_session_event (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  session_id BIGINT NOT NULL,
+  event_type VARCHAR(20) NOT NULL,
+  event_time DATETIME NOT NULL,
+  from_room_id BIGINT NULL,
+  to_room_id BIGINT NULL,
+  operator_id BIGINT NULL,
+  remark VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_event_session (session_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='计时状态流水表';
+
+CREATE TABLE IF NOT EXISTS t_bill (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  bill_no VARCHAR(32) NOT NULL UNIQUE,
+  session_id BIGINT NOT NULL,
+  booking_id BIGINT NOT NULL,
+  member_id BIGINT NOT NULL,
+  original_amount DECIMAL(10,2) NOT NULL,
+  member_discount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  coupon_discount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  manual_discount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  payable_amount DECIMAL(10,2) NOT NULL,
+  paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  pay_method TINYINT NULL COMMENT '1在线 2储值 3组合',
+  pay_status TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付 1已支付 2已退款',
+  settled_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_bill_session (session_id),
+  KEY idx_bill_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账单表';
+
+CREATE TABLE IF NOT EXISTS t_billing_segment (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  bill_id BIGINT NOT NULL,
+  session_id BIGINT NOT NULL,
+  segment_type TINYINT NOT NULL COMMENT '1分时 2包段 3阶梯 4起步价补差 5换厢结转',
+  segment_start DATETIME NULL,
+  segment_end DATETIME NULL,
+  period_type TINYINT NULL,
+  unit_price DECIMAL(10,2) NULL,
+  duration_minutes INT NOT NULL DEFAULT 0,
+  amount DECIMAL(10,2) NOT NULL,
+  sort_no INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_seg_bill (bill_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='计费明细表';
+
+CREATE TABLE IF NOT EXISTS t_wallet_transaction (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  txn_no VARCHAR(32) NOT NULL UNIQUE,
+  member_id BIGINT NOT NULL,
+  txn_type TINYINT NOT NULL COMMENT '1充值 2赠送 3消费 4退款',
+  amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  gift_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  principal_after DECIMAL(10,2) NOT NULL,
+  gift_after DECIMAL(10,2) NOT NULL,
+  bill_id BIGINT NULL,
+  booking_id BIGINT NULL,
+  operator_id BIGINT NULL,
+  remark VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_wallet_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='储值流水表';
+
+CREATE TABLE IF NOT EXISTS t_tea_storage (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  member_id BIGINT NOT NULL,
+  can_no VARCHAR(30) NOT NULL UNIQUE,
+  tea_name VARCHAR(50) NOT NULL,
+  category VARCHAR(30) NOT NULL,
+  total_grams DECIMAL(10,2) NOT NULL,
+  remaining_grams DECIMAL(10,2) NOT NULL,
+  storage_date DATE NOT NULL,
+  shelf_life_days INT NOT NULL,
+  expire_date DATE NOT NULL,
+  status TINYINT NOT NULL DEFAULT 1 COMMENT '1在存 2临期 3已取回 4已报损',
+  remark VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_tea_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='存茶记录表';
+
+CREATE TABLE IF NOT EXISTS t_tea_usage (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  storage_id BIGINT NOT NULL,
+  member_id BIGINT NOT NULL,
+  grams DECIMAL(10,2) NOT NULL,
+  used_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  operator_id BIGINT NULL,
+  session_id BIGINT NULL,
+  remark VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_tea_usage_storage (storage_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='取用流水表';
+
+CREATE TABLE IF NOT EXISTS t_operation_log (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  operator_id BIGINT NOT NULL,
+  operator_role VARCHAR(20) NOT NULL,
+  operation_type VARCHAR(40) NOT NULL,
+  target_type VARCHAR(40) NOT NULL,
+  target_id VARCHAR(64) NULL,
+  detail VARCHAR(1000) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志表';
