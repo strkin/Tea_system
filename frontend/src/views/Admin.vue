@@ -13,6 +13,12 @@
       <el-tabs v-model="tab" @tab-change="onTabChange">
         <!-- ================= 运营台 ================= -->
         <el-tab-pane label="运营台" name="ops">
+          <div class="ops-summary">
+            <div class="ops-stat"><div class="num">{{ opsSummary.free }}</div><div class="lab">空闲包厢</div></div>
+            <div class="ops-stat warm"><div class="num">{{ opsSummary.inUse }}</div><div class="lab">在用包厢</div></div>
+            <div class="ops-stat"><div class="num">{{ opsSummary.waiting }}</div><div class="lab">已支付待核销</div></div>
+            <div class="ops-stat"><div class="num">{{ opsSummary.todayRevenue }}</div><div class="lab">今日实收（元）</div></div>
+          </div>
           <div class="card">
             <div class="card-title">包厢实时状态 <span class="muted">空闲可预订 · 在用计费中
               <el-button size="small" style="margin-left:8px" @click="runNotifyTasks">立即检查提醒</el-button></span></div>
@@ -29,29 +35,38 @@
           </div>
 
           <div class="card">
-            <div class="card-title">新建订厢</div>
-            <div class="flex">
-              <el-select v-model="bookForm.memberId" placeholder="选择会员" style="width:170px">
-                <el-option v-for="m in members" :key="m.id" :label="m.nickname + '（' + m.phone + '）'" :value="m.id" />
-              </el-select>
-              <el-select v-model="bookForm.roomId" placeholder="选择包厢" style="width:150px">
-                <el-option v-for="r in rooms" :key="r.id" :label="r.roomName + '（' + r.roomType + '）'" :value="r.id" :disabled="r.status === 3" />
-              </el-select>
-              <el-date-picker v-model="bookForm.range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss"
-                start-placeholder="开始时间" end-placeholder="结束时间" :default-time="defaultTimes" style="width:360px" />
-              <el-checkbox v-model="bookForm.usePackage">使用包段价</el-checkbox>
-              <el-button @click="doQuote">试算</el-button>
-              <el-button type="primary" style="background:#14524c" @click="createBooking">创建订厢</el-button>
+            <div class="card-title">新建订厢 <span class="muted">时间以 30 分钟为单位，先选日期再选起止时间</span></div>
+            <div class="book-form">
+              <div class="bf-item">
+                <label>会员</label>
+                <el-select v-model="bookForm.memberId" placeholder="选择会员" style="width:100%">
+                  <el-option v-for="m in members" :key="m.id" :label="m.nickname + '（' + m.phone + '）'" :value="m.id" />
+                </el-select>
+              </div>
+              <div class="bf-item">
+                <label>包厢</label>
+                <el-select v-model="bookForm.roomId" placeholder="选择包厢" style="width:100%">
+                  <el-option v-for="r in rooms" :key="r.id" :label="r.roomName + '（' + r.roomType + '）'" :value="r.id" :disabled="r.status === 3" />
+                </el-select>
+              </div>
+              <div class="bf-item full">
+                <label>订厢日期与时间</label>
+                <DateTimeRange v-model="bookForm.range" />
+              </div>
+              <div class="bf-actions">
+                <el-checkbox v-model="bookForm.usePackage">使用包段价</el-checkbox>
+                <span style="flex:1"></span>
+                <el-button @click="doQuote">试算</el-button>
+                <el-button type="primary" @click="createBooking">创建订厢</el-button>
+              </div>
             </div>
-            <div v-if="quoteInfo" class="mt8 muted">
-              试算结果：使用 {{ quoteInfo.totalMinutes }} 分钟，原价 ￥{{ quoteInfo.originalAmount }}，会员折扣 -￥{{ quoteInfo.memberDiscount }}，
-              <b style="color:#14524c">应付 ￥{{ quoteInfo.payableAmount }}</b>
-              <span v-if="quoteInfo.packageUsed">（已使用包段价）</span>
-              <span v-for="(s, i) in quoteInfo.segments" :key="i" style="margin-left:10px">
-                [{{ segType(s.segmentType) }} {{ s.durationMinutes }}分 ￥{{ s.amount }}]
-              </span>
+            <div v-if="quoteInfo" class="quote-line">
+              试算：{{ quoteInfo.totalMinutes }} 分钟，原价 ￥{{ quoteInfo.originalAmount }}，会员折扣 -￥{{ quoteInfo.memberDiscount }}，
+              <b>应付 ￥{{ quoteInfo.payableAmount }}</b>
+              <span v-if="quoteInfo.packageUsed">（已用包段价）</span>
+              <span v-for="(s, i) in quoteInfo.segments" :key="i" class="seg-chip">[{{ segType(s.segmentType) }} {{ s.durationMinutes }}分 ￥{{ s.amount }}]</span>
             </div>
-            <p class="muted mt8">提示：时间需选择 30 分钟的整数倍；输入框可手动输入，如 2026-12-29 19:00:00。新订厢需先支付后才能核销开台。</p>
+            <p class="muted mt8">新订厢需先支付后才能核销开台；取消按距离开场时间分档退款，开场前可改约。</p>
           </div>
 
           <div class="card">
@@ -266,7 +281,7 @@
     <el-dialog v-model="checkinVisible" title="核销开台" width="430px">
       <p class="muted">订厢单：{{ currentBooking?.bookingNo }} ｜ 顾客：{{ currentBooking?.memberName }} ｜ 包厢：{{ currentBooking?.roomName }}</p>
       <el-form label-width="90px" class="mt12">
-        <el-form-item label="核销时间"><el-date-picker v-model="checkinTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" style="width:100%" /></el-form-item>
+        <el-form-item label="核销时间"><DateTimeField v-model="checkinTime" /></el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="checkinVisible = false">取消</el-button>
@@ -308,7 +323,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="切换时间">
-          <el-date-picker v-model="changeForm.switchTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" style="width:100%" />
+          <DateTimeField v-model="changeForm.switchTime" />
         </el-form-item>
       </el-form>
       <p class="muted">换厢前的已用时长与费用将结转到新包厢账单，不重复计费；切换时间建议为 30 分钟整数倍。</p>
@@ -322,7 +337,7 @@
     <el-dialog v-model="checkoutVisible" title="退厢结算" width="450px">
       <p class="muted">顾客：{{ checkoutSession?.memberName }} ｜ 包厢：{{ checkoutSession?.roomName }} ｜ 核销：{{ checkoutSession?.checkinTime }}</p>
       <el-form label-width="90px" class="mt12">
-        <el-form-item label="退厢时间"><el-date-picker v-model="checkoutForm.endTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" style="width:100%" /></el-form-item>
+        <el-form-item label="退厢时间"><DateTimeField v-model="checkoutForm.endTime" /></el-form-item>
         <el-form-item label="支付方式">
           <el-radio-group v-model="checkoutForm.payMethod">
             <el-radio value="WALLET">储值账户（先扣赠送）</el-radio>
@@ -496,7 +511,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="新时段">
-          <el-date-picker v-model="rescheduleForm.range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss" :default-time="defaultTimes" style="width:100%" />
+          <DateTimeRange v-model="rescheduleForm.range" />
         </el-form-item>
       </el-form>
       <p class="muted">改约后按新时段重新计价：金额增加需补差支付，金额减少自动退差；已核销订单不可改约。</p>
@@ -575,6 +590,8 @@ import * as echarts from 'echarts'
 import api from '../api'
 import BillDialog from '../components/BillDialog.vue'
 import NotificationBell from '../components/NotificationBell.vue'
+import DateTimeRange from '../components/DateTimeRange.vue'
+import DateTimeField from '../components/DateTimeField.vue'
 
 const router = useRouter()
 const userName = localStorage.getItem('tea_name') || ''
@@ -600,6 +617,18 @@ async function loadBase() {
   } catch (e) { /* handled */ }
 }
 loadBase()
+
+const opsSummary = computed(() => {
+  const d = new Date(); const p = n => String(n).padStart(2, '0')
+  const todayStr = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  const todayRevenue = bills.value.filter(b => (b.settledAt || '').startsWith(todayStr)).reduce((s, b) => s + Number(b.paidAmount || 0), 0)
+  return {
+    free: rooms.value.filter(r => r.status === 0).length,
+    inUse: sessions.value.length,
+    waiting: bookings.value.filter(b => b.status === 1).length,
+    todayRevenue: todayRevenue.toFixed(2)
+  }
+})
 
 function logout() { localStorage.clear(); router.push('/login') }
 async function runNotifyTasks() {
@@ -907,6 +936,20 @@ onBeforeUnmount(() => { chartInstances.forEach(c => c && c.dispose()); chartInst
 
 <style scoped>
 .sub-title { margin: 0 0 8px; font-size: 13px; color: #14524c; }
+.book-form { display: grid; grid-template-columns: 220px 200px 1fr; gap: 12px; align-items: end; }
+.bf-item { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.bf-item.full { grid-column: 1 / -1; }
+.bf-item > label { font-size: 12px; color: #6b7a77; font-weight: 600; padding-left: 2px; }
+.bf-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quote-line { margin-top: 10px; font-size: 13px; color: #4a5f5b; background: #f5fbfa; border: 1px solid #e0eeeb; border-radius: 10px; padding: 8px 12px; line-height: 1.9; }
+.quote-line b { color: #14524c; font-size: 15px; }
+.seg-chip { margin-left: 8px; color: #6a7c78; }
+@media (max-width: 900px) {
+  .book-form { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 640px) {
+  .book-form { grid-template-columns: 1fr; }
+}
 .mb12 { margin-bottom: 12px; }
 :deep(.el-tabs__item.is-active) { color: #14524c; }
 :deep(.el-tabs__active-bar) { background-color: #14524c; }

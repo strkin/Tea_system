@@ -1,188 +1,221 @@
 <template>
-  <div>
-    <div class="topbar">
-      <div class="brand">茶 · 共享茶室</div>
-      <div class="user">
-        <NotificationBell />
-        <span>{{ member?.nickname || userName }}</span>
-        <span class="link" @click="logout">退出</span>
-      </div>
-    </div>
-
-    <div class="mobile-wrap">
-      <!-- 会员卡片 -->
-      <div class="card" v-if="member">
-        <div class="flex" style="justify-content:space-between">
-          <div>
-            <div class="muted">{{ member.phone }} · 会员等级 {{ member.memberLevel }} · {{ (Number(member.discountRate) * 10).toFixed(1) }} 折</div>
-            <div style="margin-top:6px">
-              <span class="muted">储值余额</span>
-              <span class="balance">￥{{ Number(member.principalBalance).toFixed(2) }}</span>
-              <span class="muted" style="margin-left:10px">赠送</span>
-              <span class="balance gift">￥{{ Number(member.giftBalance).toFixed(2) }}</span>
-            </div>
-            <div class="muted mt8" v-if="member.giftExpireAt">赠送金额有效期至 {{ member.giftExpireAt }}</div>
-          </div>
-          <span>
-            <el-button size="small" @click="openMyTxns">余额流水</el-button>
-            <el-button size="small" @click="openMyCoupons">优惠券</el-button>
-          </span>
+  <div class="cust-app">
+    <header class="cust-header">
+      <div class="cust-header-inner">
+        <div class="cust-brand"><span class="logo-mark">茶</span><span>共享茶室</span></div>
+        <div class="cust-head-actions">
+          <NotificationBell />
+          <button class="head-link" @click="logout">退出</button>
         </div>
       </div>
+    </header>
 
-      <el-tabs v-model="tab" @tab-change="onTabChange">
-        <!-- 订厢 -->
-        <el-tab-pane label="预订包厢" name="book">
-          <div class="card">
-            <div class="card-title">选择到店时间</div>
-            <el-date-picker v-model="range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss"
-              start-placeholder="开始时间" end-placeholder="结束时间" :default-time="defaultTimes" style="width:100%" />
-            <div class="flex mt12">
-              <el-button type="primary" style="background:#14524c" @click="searchRooms">查询可订包厢</el-button>
-              <span class="muted">时间以 30 分钟为单位；当天可订时段按实时占用计算。</span>
+    <main class="cust-main">
+      <!-- 会员信息 -->
+      <section class="wallet-card" v-if="member">
+        <div class="wallet-top">
+          <div>
+            <div class="hello-name">你好，{{ member.nickname }}</div>
+            <div class="hello-sub">{{ member.phone }} · {{ member.memberLevel }} 级会员 · {{ (Number(member.discountRate) * 10).toFixed(1) }} 折</div>
+          </div>
+          <div class="wallet-btns">
+            <el-button size="small" round @click="openMyCoupons">优惠券</el-button>
+            <el-button size="small" round @click="openMyTxns">余额流水</el-button>
+          </div>
+        </div>
+        <div class="wallet-balances">
+          <div class="bal-item"><span>储值余额</span><b>￥{{ Number(member.principalBalance).toFixed(2) }}</b></div>
+          <div class="bal-item gift"><span>赠送金额</span><b>￥{{ Number(member.giftBalance).toFixed(2) }}</b></div>
+        </div>
+        <div class="wallet-expire" v-if="member.giftExpireAt">赠送金额有效期至 {{ member.giftExpireAt.slice(0, 10) }}</div>
+      </section>
+
+      <!-- 主导航 -->
+      <nav class="cust-nav">
+        <button :class="{ active: tab === 'book' }" @click="switchTab('book')"><span class="nav-ico">订</span>订包厢</button>
+        <button :class="{ active: tab === 'orders' }" @click="switchTab('orders')">
+          <span class="nav-ico">单</span>我的订单<span class="nav-dot" v-if="pendingCount">{{ pendingCount }}</span>
+        </button>
+        <button :class="{ active: tab === 'tea' }" @click="switchTab('tea')"><span class="nav-ico">茶</span>我的存茶</button>
+      </nav>
+
+      <!-- 订包厢 -->
+      <section v-show="tab === 'book'" class="tab-panel">
+        <BookingStepper v-model="range" :rooms="availRooms" :searched="searched" :loading="searching"
+          @search="searchRooms" @select="openBook" />
+        <div class="card tip-card">
+          <div class="tip-title">订厢小提示</div>
+          <ul class="tips">
+            <li>时间以 30 分钟为单位，到店后扫码核销才开始计时。</li>
+            <li>可用储值余额或在线支付；开场前取消按距离开场时间分档退款，开场前可改约。</li>
+            <li>勾选“使用包段价”更划算：包段时长内一口价，超出按阶梯计费。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 我的订单 -->
+      <section v-show="tab === 'orders'" class="tab-panel">
+        <div v-if="mySessions.length" class="card">
+          <div class="card-title">正在使用 <span class="muted">离场记得退厢结账哦</span></div>
+          <div v-for="s in mySessions" :key="s.id" class="session-card" :class="{ over: s.status === 5 }">
+            <div class="session-top">
+              <div>
+                <b class="room-name">{{ s.roomName }}</b>
+                <el-tag size="small" round :type="s.status === 5 ? 'danger' : s.status === 2 ? 'warning' : 'success'">{{ sessionLabel(s.status) }}</el-tag>
+              </div>
+              <div class="session-remain" :class="{ over: s.status === 5 }">{{ remainText(s) }}</div>
+            </div>
+            <el-progress :percentage="sessionProgress(s)" :stroke-width="8" :show-text="false"
+              :color="s.status === 5 ? '#c74a4a' : '#2f9a86'" />
+            <div class="session-meta">核销 {{ s.checkinTime.slice(5, 16) }} · 预计释放 {{ s.expectedReleaseTime.slice(5, 16) }}</div>
+            <div class="session-actions">
+              <el-button v-if="s.status === 1" size="small" round @click="toggleLeave(s, 'leave')">临时离场</el-button>
+              <el-button v-if="s.status === 2" size="small" type="success" plain round @click="toggleLeave(s, 'return')">返回</el-button>
+              <el-button size="small" round @click="doExtend(s, 30)">续 30 分钟</el-button>
+              <el-button size="small" round @click="doExtend(s, 60)">续 1 小时</el-button>
+              <el-button size="small" type="warning" round @click="openCheckout(s)">退厢结账</el-button>
             </div>
           </div>
+        </div>
 
-          <div class="card" v-if="searched">
-            <div class="card-title">可订包厢（{{ availRooms.length }}）</div>
-            <div v-if="!availRooms.length" class="muted">该时段暂无空闲包厢，请换个时间试试。</div>
-            <div class="room-grid">
-              <div v-for="r in availRooms" :key="r.id" class="room-card">
-                <div class="name">{{ r.roomName }}</div>
-                <div class="meta">{{ r.roomType }} · 可坐 {{ r.capacity }} 人<br />{{ r.equipment || '' }}</div>
-                <div class="mt8"><el-button size="small" type="primary" style="background:#14524c" @click="openBook(r)">预订这间</el-button></div>
-              </div>
+        <div class="card">
+          <div class="card-title">我的订厢单 <el-button size="small" round @click="refreshOrders">刷新</el-button></div>
+          <div v-if="!myBookings.length" class="empty-box">
+            <p>还没有订厢记录</p>
+            <el-button type="primary" round @click="switchTab('book')">去订包厢</el-button>
+          </div>
+          <div v-for="row in myBookings" :key="row.id" class="order-card">
+            <div class="order-head">
+              <div><b class="room-name">{{ row.roomName }}</b><span class="order-time">{{ row.startTime.slice(5, 16) }} ~ {{ row.endTime.slice(5, 16) }}</span></div>
+              <el-tag size="small" round :type="bookingTag(row.status)">{{ bookingStatus(row.status) }}</el-tag>
+            </div>
+            <div class="order-body">
+              <span class="order-amount">￥{{ row.totalAmount }}</span>
+              <span class="order-code" v-if="(row.status === 1 || row.status === 2) && row.entryCode">入场码 <b>{{ row.entryCode }}</b></span>
+              <span class="muted" v-if="row.status === 4 && Number(row.refundAmount) > 0">已退 ￥{{ row.refundAmount }}</span>
+              <span class="muted" v-else-if="row.status === 0 && Number(row.paidAmount) > 0">已付 ￥{{ row.paidAmount }}，需补差</span>
+            </div>
+            <div class="order-actions" v-if="row.status === 0 || row.status === 1">
+              <template v-if="row.status === 0">
+                <el-button size="small" type="primary" round @click="pay(row, 'WALLET')">余额支付</el-button>
+                <el-button size="small" round @click="pay(row, 'ONLINE')">在线支付</el-button>
+              </template>
+              <el-button v-if="row.status === 1" size="small" type="primary" round @click="checkin(row)">到店核销（模拟扫码）</el-button>
+              <el-button size="small" round @click="openReschedule(row)">改约</el-button>
+              <el-button size="small" round plain type="danger" @click="cancel(row)">取消</el-button>
             </div>
           </div>
-        </el-tab-pane>
+        </div>
 
-        <!-- 我的订单 -->
-        <el-tab-pane label="我的订单" name="orders">
-          <div class="card" v-if="mySessions.length">
-            <div class="card-title">正在使用</div>
-            <div v-for="s in mySessions" :key="s.id" class="tea-card">
-              <div class="flex" style="justify-content:space-between">
-                <b>{{ s.roomName }} · {{ sessionLabel(s.status) }}</b>
-                <el-tag size="small" :type="s.status === 5 ? 'danger' : s.status === 2 ? 'warning' : 'success'">{{ sessionLabel(s.status) }}</el-tag>
-              </div>
-              <div class="muted mt8">核销时间：{{ s.checkinTime }}　预计释放：{{ s.expectedReleaseTime }}</div>
-              <div class="flex mt8">
-                <el-button v-if="s.status === 1" size="small" plain @click="toggleLeave(s, 'leave')">临时离场</el-button>
-                <el-button v-if="s.status === 2" size="small" type="success" plain @click="toggleLeave(s, 'return')">返回</el-button>
-                <el-button size="small" @click="doExtend(s, 30)">续 30 分钟</el-button>
-                <el-button size="small" @click="doExtend(s, 60)">续 60 分钟</el-button>
-                <el-button size="small" type="warning" @click="openCheckout(s)">退厢结账</el-button>
-              </div>
+        <div class="card">
+          <div class="card-title">我的账单</div>
+          <div v-if="!myBills.length" class="empty-box small"><p>暂无账单</p></div>
+          <div v-for="b in myBills" :key="b.id" class="bill-row">
+            <div>
+              <div class="bill-title">{{ b.roomName }} · 实付 ￥{{ b.paidAmount }}</div>
+              <div class="muted">{{ b.billNo }} · {{ b.settledAt }}</div>
             </div>
+            <el-button size="small" round @click="openBill(b)">查看明细</el-button>
           </div>
+        </div>
+      </section>
 
-          <div class="card">
-            <div class="card-title">我的订厢单 <el-button size="small" @click="loadAll">刷新</el-button></div>
-            <el-table :data="myBookings" size="small" border empty-text="还没有订厢记录">
-              <el-table-column label="包厢" prop="roomName" width="76" />
-              <el-table-column label="时段" min-width="160">
-                <template #default="{ row }">{{ row.startTime.slice(5, 16) }} ~ {{ row.endTime.slice(11, 16) }}</template>
-              </el-table-column>
-              <el-table-column label="金额" width="72" align="right">
-                <template #default="{ row }">{{ row.totalAmount }}</template>
-              </el-table-column>
-              <el-table-column label="状态" width="82">
-                <template #default="{ row }"><el-tag size="small" :type="bookingTag(row.status)">{{ bookingStatus(row.status) }}</el-tag></template>
-              </el-table-column>
-              <el-table-column label="操作" min-width="220">
-                <template #default="{ row }">
-                  <template v-if="row.status === 0">
-                    <el-button size="small" type="primary" @click="pay(row, 'WALLET')">余额支付</el-button>
-                    <el-button size="small" @click="pay(row, 'ONLINE')">在线支付</el-button>
-                  </template>
-                  <el-button v-if="row.status === 1" size="small" type="success" @click="checkin(row)">扫码核销(模拟)</el-button>
-                  <el-button v-if="row.status === 0 || row.status === 1" size="small" @click="openReschedule(row)">改约</el-button>
-                  <el-button v-if="row.status === 0 || row.status === 1" size="small" danger plain @click="cancel(row)">取消</el-button>
-                  <span v-if="row.status >= 2 && row.status <= 4" class="muted">
-                    {{ row.status === 2 ? '入场码 ' + row.entryCode : row.status === 4 && row.refundAmount > 0 ? '已退 ￥' + row.refundAmount : '—' }}
-                  </span>
-                </template>
-              </el-table-column>
-            </el-table>
+      <!-- 我的存茶 -->
+      <section v-show="tab === 'tea'" class="tab-panel">
+        <div class="card">
+          <div class="card-title">我的存茶 <el-button size="small" round @click="loadTea">刷新</el-button></div>
+          <div v-if="!myTea.length" class="empty-box">
+            <p>还没有寄存茶叶</p>
+            <span class="muted">到店后可让店员帮您登记寄存</span>
           </div>
-
-          <div class="card">
-            <div class="card-title">我的账单</div>
-            <el-table :data="myBills" size="small" border empty-text="暂无账单">
-              <el-table-column label="账单号" prop="billNo" width="160" />
-              <el-table-column label="包厢" prop="roomName" width="76" />
-              <el-table-column label="原价" prop="originalAmount" width="70" align="right" />
-              <el-table-column label="实付" prop="paidAmount" width="76" align="right" />
-              <el-table-column label="操作" width="86">
-                <template #default="{ row }"><el-button size="small" link type="primary" @click="openBill(row)">查看明细</el-button></template>
-              </el-table-column>
-            </el-table>
-          </div>
-        </el-tab-pane>
-
-        <!-- 我的存茶 -->
-        <el-tab-pane label="我的存茶" name="tea">
-          <div class="card">
-            <div class="card-title">存茶记录 <el-button size="small" @click="loadTea">刷新</el-button></div>
-            <div v-if="!myTea.length" class="muted">还没有寄存茶叶，到店可让店员登记。</div>
-            <div v-for="t in myTea" :key="t.id" class="tea-card">
-              <div class="flex" style="justify-content:space-between">
-                <b>{{ t.teaName }}（{{ t.category }}）</b>
-                <el-tag size="small" v-if="t.status !== 1" type="info">{{ t.status === 3 ? '已取回' : '已报损' }}</el-tag>
-                <el-tag size="small" v-else-if="t.daysLeft < 0" type="danger">已过期</el-tag>
-                <el-tag size="small" v-else-if="t.nearExpire" type="warning">临期 {{ t.daysLeft }} 天</el-tag>
-                <el-tag size="small" v-else type="success">在存</el-tag>
-              </div>
-              <div class="muted mt8">罐号 {{ t.canNo }} · 剩余 {{ t.remainingGrams }} 克 / 入库 {{ t.totalGrams }} 克<br />寄存日期 {{ t.storageDate }} · 到期日期 {{ t.expireDate }}</div>
-              <div class="mt8"><el-button size="small" @click="openTeaUsages(t)">取用流水</el-button></div>
+          <div v-for="t in myTea" :key="t.id" class="tea-item">
+            <div class="tea-head">
+              <div><b>{{ t.teaName }}</b><span class="tea-cat">{{ t.category }}</span></div>
+              <el-tag size="small" round v-if="t.status !== 1" type="info">{{ t.status === 3 ? '已取回' : '已报损' }}</el-tag>
+              <el-tag size="small" round v-else-if="t.daysLeft < 0" type="danger">已过期</el-tag>
+              <el-tag size="small" round v-else-if="t.nearExpire" type="warning">临期 {{ t.daysLeft }} 天</el-tag>
+              <el-tag size="small" round v-else type="success">在存</el-tag>
             </div>
+            <div class="tea-amount"><b>{{ t.remainingGrams }}</b> 克<span class="muted"> / 入库 {{ t.totalGrams }} 克 · 罐号 {{ t.canNo }}</span></div>
+            <div class="muted">寄存 {{ t.storageDate }} · 到期 {{ t.expireDate }}</div>
+            <div class="tea-actions"><el-button size="small" round @click="openTeaUsages(t)">取用流水</el-button></div>
           </div>
-        </el-tab-pane>
-      </el-tabs>
-    </div>
+        </div>
+      </section>
+    </main>
 
-    <!-- 预订弹窗 -->
-    <el-dialog v-model="bookVisible" :title="'预订 · ' + (bookRoom?.roomName || '')" width="470px">
-      <p class="muted">时段：{{ range?.[0] }} ~ {{ range?.[1] }}</p>
-      <el-checkbox v-model="bookUsePkg" class="mt12">使用包段价（如有包段更划算）</el-checkbox>
-      <div class="mt12" v-if="quote">
-        <el-alert type="info" :closable="false">
-          <div>原价 ￥{{ quote.originalAmount }}，会员折扣 -￥{{ quote.memberDiscount }}，<b>应付 ￥{{ quote.payableAmount }}</b></div>
-          <div class="muted" v-for="(s, i) in quote.segments" :key="i">· {{ segType(s.segmentType) }}：{{ s.durationMinutes }} 分钟 ￥{{ s.amount }}</div>
-        </el-alert>
+    <!-- 预订确认 -->
+    <el-dialog v-model="bookVisible" :title="'预订 · ' + (bookRoom?.roomName || '')" width="500px" align-center>
+      <div class="book-dialog">
+        <div class="book-line"><span class="muted">到店时段</span><b>{{ range?.[0]?.slice(0, 16) }} ~ {{ range?.[1]?.slice(0, 16) }}</b></div>
+        <div class="book-line"><span class="muted">包厢信息</span><span>{{ bookRoom?.roomType }} · 可坐 {{ bookRoom?.capacity }} 人</span></div>
+        <div class="pkg-row">
+          <el-switch v-model="bookUsePkg" active-text="使用包段价（更划算）" @change="doQuote" />
+          <el-button size="small" round @click="doQuote">重新试算</el-button>
+        </div>
+        <div v-if="quote" class="quote-box">
+          <div class="quote-total">应付 <b>￥{{ quote.payableAmount }}</b><span v-if="quote.memberDiscount > 0" class="muted">（原价 ￥{{ quote.originalAmount }}，会员优惠 -￥{{ quote.memberDiscount }}）</span></div>
+          <div class="quote-seg" v-for="(s, i) in quote.segments" :key="i">
+            <span>{{ segType(s.segmentType) }} · {{ s.durationMinutes }} 分钟</span><span>￥{{ s.amount }}</span>
+          </div>
+        </div>
+        <div v-else class="muted">点击“重新试算”查看价格明细</div>
       </div>
       <template #footer>
-        <el-button @click="bookVisible = false">取消</el-button>
-        <el-button @click="doQuote">试算</el-button>
-        <el-button type="primary" style="background:#14524c" @click="createBooking">确认预订</el-button>
+        <el-button round @click="bookVisible = false">再看看</el-button>
+        <el-button type="primary" round :loading="booking" @click="createBooking">确认预订</el-button>
       </template>
     </el-dialog>
 
-    <!-- 退厢结算 -->
-    <el-dialog v-model="checkoutVisible" title="退厢结账" width="430px">
-      <p class="muted">{{ checkoutSession?.roomName }} · 核销 {{ checkoutSession?.checkinTime }} · 预计释放 {{ checkoutSession?.expectedReleaseTime }}</p>
-      <el-form label-width="90px" class="mt12">
-        <el-form-item label="离场时间"><el-date-picker v-model="checkoutForm.endTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" style="width:100%" /></el-form-item>
-        <el-form-item label="支付方式">
-          <el-radio-group v-model="checkoutForm.payMethod">
-            <el-radio value="WALLET">储值余额</el-radio>
-            <el-radio value="ONLINE">在线支付（模拟）</el-radio>
+    <!-- 退厢结账 -->
+    <el-dialog v-model="checkoutVisible" title="退厢结账" width="470px" align-center>
+      <div class="book-dialog">
+        <div class="book-line"><span class="muted">当前包厢</span><b>{{ checkoutSession?.roomName }}</b></div>
+        <div class="book-line"><span class="muted">核销时间</span><span>{{ checkoutSession?.checkinTime }}</span></div>
+        <div class="field-block">
+          <label>离场日期与时间</label>
+          <DateTimeField v-model="checkoutForm.endTime" />
+        </div>
+        <div class="field-block">
+          <label>支付方式</label>
+          <el-radio-group v-model="checkoutForm.payMethod" class="pay-group">
+            <el-radio value="WALLET" border>储值余额</el-radio>
+            <el-radio value="ONLINE" border>在线支付（模拟）</el-radio>
           </el-radio-group>
-        </el-form-item>
-        <el-form-item label="优惠券">
-          <el-select v-model="checkoutForm.couponId" clearable placeholder="不使用优惠券" style="width:100%">
+        </div>
+        <div class="field-block">
+          <label>优惠券</label>
+          <el-select v-model="checkoutForm.couponId" clearable placeholder="不使用优惠券（可选）" style="width:100%">
             <el-option v-for="c in usableCoupons" :key="c.id" :label="couponLabel(c)" :value="c.id" />
           </el-select>
-        </el-form-item>
-      </el-form>
+        </div>
+        <p class="muted">结算时已付的订厢预付款会自动抵扣，多退少补。</p>
+      </div>
       <template #footer>
-        <el-button @click="checkoutVisible = false">取消</el-button>
-        <el-button type="warning" @click="doCheckout">确认结账</el-button>
+        <el-button round @click="checkoutVisible = false">取消</el-button>
+        <el-button type="warning" round @click="doCheckout">确认结账</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="txnVisible" title="我的储值流水" width="720px">
-      <el-table :data="myTxns" size="small" border>
+    <!-- 优惠券 -->
+    <el-dialog v-model="couponVisible" title="我的优惠券" width="560px" align-center>
+      <div v-if="!myCoupons.length" class="empty-box small"><p>暂无优惠券</p></div>
+      <div v-for="c in myCoupons" :key="c.id" class="coupon-card" :class="{ disabled: c.status !== 0 }">
+        <div class="coupon-left">
+          <div class="coupon-face">{{ c.discountType === 2 ? (Number(c.faceValue) * 10).toFixed(1) + '折' : '￥' + c.faceValue }}</div>
+          <div class="coupon-cond">满 {{ c.minAmount }} 可用</div>
+        </div>
+        <div class="coupon-right">
+          <div class="coupon-name">{{ c.couponName }}</div>
+          <div class="muted">有效期 {{ c.validFrom.slice(0, 10) }} ~ {{ c.validTo.slice(0, 10) }}</div>
+          <el-tag size="small" round :type="c.status === 0 ? 'success' : 'info'" style="margin-top: 6px">{{ c.status === 0 ? '可使用' : c.status === 1 ? '已使用' : '已过期' }}</el-tag>
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- 余额流水 -->
+    <el-dialog v-model="txnVisible" title="储值流水" width="660px" align-center>
+      <el-table :data="myTxns" size="small" border empty-text="暂无流水">
         <el-table-column label="时间" prop="createdAt" width="150" />
         <el-table-column label="类型" width="70">
           <template #default="{ row }">{{ ({ 1: '充值', 2: '赠送', 3: '消费', 4: '退款' }[row.txnType]) }}</template>
@@ -191,47 +224,39 @@
         <el-table-column label="赠送" prop="giftAmount" width="80" align="right" />
         <el-table-column label="本金余额" prop="principalAfter" width="90" align="right" />
         <el-table-column label="赠送余额" prop="giftAfter" width="90" align="right" />
-        <el-table-column label="备注" prop="remark" min-width="130" />
+        <el-table-column label="备注" prop="remark" min-width="120" />
       </el-table>
     </el-dialog>
 
-    <el-dialog v-model="usagesVisible" :title="'取用流水 · ' + (usageTarget?.teaName || '')" width="640px">
-      <el-table :data="usageList" size="small" border>
-        <el-table-column label="时间" prop="usedAt" width="150" />
-        <el-table-column label="取用克数" prop="grams" width="90" align="right" />
-        <el-table-column label="经办人" prop="operatorName" width="90" />
-        <el-table-column label="备注" prop="remark" min-width="140" />
-      </el-table>
-    </el-dialog>
-
-    <el-dialog v-model="couponVisible" title="我的优惠券" width="580px">
-      <div v-if="!myCoupons.length" class="muted" style="text-align:center;padding:20px 0">暂无优惠券</div>
-      <div v-for="c in myCoupons" :key="c.id" class="tea-card">
-        <div class="flex" style="justify-content:space-between">
-          <b>{{ c.couponName }}</b>
-          <el-tag size="small" :type="c.status === 0 ? 'success' : 'info'">{{ c.status === 0 ? '可使用' : c.status === 1 ? '已使用' : '已过期' }}</el-tag>
-        </div>
-        <div class="muted mt8">{{ couponLabel(c) }}<br />有效期 {{ c.validFrom }} ~ {{ c.validTo }}</div>
-      </div>
-    </el-dialog>
-
-    <el-dialog v-model="rescheduleVisible" title="改约" width="470px">
-      <p class="muted">原时段：{{ rescheduleRow?.startTime }} ~ {{ rescheduleRow?.endTime }}</p>
-      <el-form label-width="90px" class="mt12">
-        <el-form-item label="改约包厢">
+    <!-- 改约 -->
+    <el-dialog v-model="rescheduleVisible" title="改约" width="500px" align-center>
+      <div class="book-dialog">
+        <div class="book-line"><span class="muted">原时段</span><span>{{ rescheduleRow?.startTime.slice(0, 16) }} ~ {{ rescheduleRow?.endTime.slice(0, 16) }}</span></div>
+        <div class="field-block">
+          <label>改约包厢</label>
           <el-select v-model="rescheduleForm.roomId" style="width:100%">
             <el-option v-for="r in rooms" :key="r.id" :label="r.roomName + '（' + r.roomType + '）'" :value="r.id" :disabled="r.status === 3" />
           </el-select>
-        </el-form-item>
-        <el-form-item label="新时段">
-          <el-date-picker v-model="rescheduleForm.range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss" :default-time="defaultTimes" style="width:100%" />
-        </el-form-item>
-      </el-form>
-      <p class="muted">改约后按新时段重新计价，多退少补；已核销订单不可改约。</p>
+        </div>
+        <div class="field-block">
+          <label>新的日期与时间</label>
+          <DateTimeRange v-model="rescheduleForm.range" />
+        </div>
+        <p class="muted">改约后按新时段重新计价，多退少补；已核销订单不可改约。</p>
+      </div>
       <template #footer>
-        <el-button @click="rescheduleVisible = false">取消</el-button>
-        <el-button type="primary" style="background:#14524c" @click="doReschedule">确认改约</el-button>
+        <el-button round @click="rescheduleVisible = false">取消</el-button>
+        <el-button type="primary" round @click="doReschedule">确认改约</el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="usagesVisible" :title="'取用流水 · ' + (usageTarget?.teaName || '')" width="620px" align-center>
+      <el-table :data="usageList" size="small" border empty-text="暂无取用记录">
+        <el-table-column label="时间" prop="usedAt" width="150" />
+        <el-table-column label="变动克数" prop="grams" width="90" align="right" />
+        <el-table-column label="经办人" prop="operatorName" width="90" />
+        <el-table-column label="备注" prop="remark" min-width="140" />
+      </el-table>
     </el-dialog>
 
     <BillDialog v-model="billVisible" :bill="currentBill" />
@@ -239,101 +264,129 @@
 </template>
 
 <script setup>
-import { reactive, ref, computed, onMounted } from 'vue'
+import { reactive, ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import BillDialog from '../components/BillDialog.vue'
 import NotificationBell from '../components/NotificationBell.vue'
+import BookingStepper from '../components/BookingStepper.vue'
+import DateTimeField from '../components/DateTimeField.vue'
+import DateTimeRange from '../components/DateTimeRange.vue'
+import { defaultRange, nowStr, parseLocal } from '../utils/datetime'
 
 const router = useRouter()
-const userName = localStorage.getItem('tea_name') || ''
 const tab = ref('book')
 const member = ref(null)
-const range = ref([])
-const defaultTimes = [new Date(2000, 0, 1, 14, 0, 0), new Date(2000, 0, 1, 16, 0, 0)]
-const nowStr = (offset = 0) => {
-  const d = new Date(Date.now() + offset * 60000)
-  const p = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:00`
-}
+const range = ref(defaultRange(2))
+const rooms = ref([])
+const myCoupons = ref([])
+
+const sessionLabel = s => ({ 1: '使用中', 2: '临时离场', 3: '待结算', 4: '已结算', 5: '已超时' }[s] || '—')
 const bookingStatus = s => ({ 0: '待支付', 1: '已支付', 2: '已核销', 3: '已完成', 4: '已取消', 5: '已爽约' }[s] || '—')
 const bookingTag = s => ({ 0: 'warning', 1: 'primary', 2: 'success', 3: 'success', 4: 'info', 5: 'danger' }[s] || 'info')
 const segType = t => ({ 1: '分时', 2: '包段', 3: '阶梯', 4: '起步补差', 5: '换厢结转' }[t] || t)
-const sessionLabel = s => ({ 1: '使用中', 2: '临时离场', 3: '待结算', 4: '已结算', 5: '已超时' }[s] || '—')
 const couponLabel = c => `${c.couponName}（${c.discountType === 2 ? (Number(c.faceValue) * 10).toFixed(1) + '折' : '减' + c.faceValue + '元'}，满${c.minAmount}可用）`
 const isCouponUsable = c => {
   if (c.status !== 0) return false
   const now = new Date()
-  return new Date(c.validFrom.replace(' ', 'T')) <= now && new Date(c.validTo.replace(' ', 'T')) >= now
+  return parseLocal(c.validFrom) <= now && parseLocal(c.validTo) >= now
 }
 const usableCoupons = computed(() => myCoupons.value.filter(isCouponUsable))
 
-async function loadMember() {
-  try { member.value = await api.get('/members/me') } catch (e) {}
-}
-async function loadAll() { await Promise.all([loadMember(), loadBookings(), loadSessions(), loadBills()]) }
+const myBookings = ref([]), mySessions = ref([]), myBills = ref([]), myTea = ref([])
+const pendingCount = computed(() => myBookings.value.filter(b => b.status === 0 || b.status === 1).length)
+
+async function loadMember() { try { member.value = await api.get('/members/me') } catch (e) {} }
 async function loadBookings() { try { myBookings.value = await api.get('/bookings') } catch (e) {} }
 async function loadSessions() { try { mySessions.value = await api.get('/sessions/active') } catch (e) {} }
 async function loadBills() { try { myBills.value = await api.get('/bills') } catch (e) {} }
 async function loadTea() { try { myTea.value = await api.get('/tea') } catch (e) {} }
 async function loadRooms() { try { rooms.value = await api.get('/rooms') } catch (e) {} }
 async function loadCoupons() { try { myCoupons.value = await api.get('/coupons/me') } catch (e) {} }
-function onTabChange(name) {
-  if (name === 'orders') { loadBookings(); loadSessions(); loadBills(); }
+async function loadAll() { await Promise.all([loadMember(), loadBookings(), loadSessions(), loadBills()]) }
+async function refreshOrders() { await Promise.all([loadBookings(), loadSessions(), loadBills()]) }
+
+function switchTab(name) {
+  tab.value = name
+  if (name === 'orders') refreshOrders()
   if (name === 'tea') loadTea()
 }
-onMounted(() => { loadAll(); loadRooms(); loadCoupons(); range.value = [nextHalfHour(), addHours(nextHalfHour(), 2)]; loadTea() })
-function nextHalfHour() {
-  const d = new Date(Date.now() + 30 * 60000)
-  d.setMinutes(d.getMinutes() >= 30 ? 30 : 0, 0, 0)
-  const p = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:00`
+
+// ---- 实时计时显示 ----
+const nowTick = ref(Date.now())
+let tickTimer = null
+function remainText(s) {
+  const end = parseLocal(s.expectedReleaseTime)
+  if (!end) return ''
+  const diff = Math.round((end.getTime() - nowTick.value) / 60000)
+  if (diff > 0) {
+    const h = Math.floor(diff / 60), m = diff % 60
+    return '剩余 ' + (h ? h + ' 小时 ' : '') + m + ' 分钟'
+  }
+  return '已超时 ' + Math.abs(diff) + ' 分钟'
 }
-function addHours(s, h) {
-  const d = new Date(s.replace(' ', 'T'))
-  d.setHours(d.getHours() + h)
-  const p = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:00`
+function sessionProgress(s) {
+  const a = parseLocal(s.checkinTime), b = parseLocal(s.expectedReleaseTime)
+  if (!a || !b || b <= a) return 0
+  const pct = ((nowTick.value - a.getTime()) / (b.getTime() - a.getTime())) * 100
+  return Math.max(0, Math.min(100, Math.round(pct)))
 }
 
-const myBookings = ref([]), mySessions = ref([]), myBills = ref([]), myTea = ref([]), rooms = ref([]), myCoupons = ref([])
-const searched = ref(false), availRooms = ref([])
+// ---- 查询可订 ----
+const searched = ref(false), searching = ref(false), availRooms = ref([])
 async function searchRooms() {
-  if (!range.value || range.value.length !== 2) return ElMessage.warning('请选择起止时间')
-  availRooms.value = await api.get('/bookings/available', { params: { start: range.value[0], end: range.value[1] } })
-  searched.value = true
+  if (!range.value || range.value.length !== 2) return ElMessage.warning('请先选择日期和起止时间')
+  searching.value = true
+  try {
+    availRooms.value = await api.get('/bookings/available', { params: { start: range.value[0], end: range.value[1] } })
+    searched.value = true
+  } finally { searching.value = false }
 }
-const bookVisible = ref(false), bookRoom = ref(null), bookUsePkg = ref(false), quote = ref(null)
-function openBook(room) { bookRoom.value = room; bookUsePkg.value = false; quote.value = null; bookVisible.value = true }
+
+// ---- 预订 ----
+const bookVisible = ref(false), bookRoom = ref(null), bookUsePkg = ref(false), quote = ref(null), booking = ref(false)
 async function doQuote() {
-  quote.value = await api.post('/bookings/quote', {
-    roomId: bookRoom.value.id, startTime: range.value[0], endTime: range.value[1], usePackage: bookUsePkg.value
-  })
+  if (!bookRoom.value || !range.value || range.value.length !== 2) return
+  try {
+    quote.value = await api.post('/bookings/quote', {
+      roomId: bookRoom.value.id, startTime: range.value[0], endTime: range.value[1], usePackage: bookUsePkg.value
+    })
+  } catch (e) { quote.value = null }
+}
+function openBook(room) {
+  bookRoom.value = room; bookUsePkg.value = false; quote.value = null; bookVisible.value = true
+  doQuote()
 }
 async function createBooking() {
-  const res = await api.post('/bookings', {
-    roomId: bookRoom.value.id, startTime: range.value[0], endTime: range.value[1], usePackage: bookUsePkg.value
-  })
-  ElMessage.success(`预订成功：${res.bookingNo}，应付 ￥${res.totalAmount}，入场码 ${res.entryCode}`)
-  bookVisible.value = false
-  tab.value = 'orders'
-  await loadAll()
+  booking.value = true
+  try {
+    const res = await api.post('/bookings', {
+      roomId: bookRoom.value.id, startTime: range.value[0], endTime: range.value[1], usePackage: bookUsePkg.value
+    })
+    ElMessage.success(`预订成功！应付 ￥${res.totalAmount}，入场码 ${res.entryCode}`)
+    bookVisible.value = false
+    switchTab('orders')
+  } finally { booking.value = false }
 }
+
+// ---- 订单操作 ----
 async function pay(row, payMethod) {
   await api.post(`/bookings/${row.id}/pay`, { payMethod })
-  ElMessage.success('支付成功'); await loadAll()
+  ElMessage.success('支付成功'); await refreshOrders(); await loadMember()
 }
 async function cancel(row) {
   await ElMessageBox.confirm('确认取消该订厢？将按距离开场时间执行退改规则。', '取消订厢', { type: 'warning' })
   const res = await api.post(`/bookings/${row.id}/cancel`, { reason: '顾客取消' })
-  ElMessage.success(`已取消，退款 ￥${res.refundAmount}`); await loadAll()
+  ElMessage.success(`已取消，退款 ￥${res.refundAmount}`); await refreshOrders(); await loadMember()
 }
 async function checkin(row) {
   await ElMessageBox.confirm('模拟到店扫码核销，核销后立即开始计时。', '到店核销', { type: 'info' })
   await api.post('/sessions/checkin', { bookingId: row.id, checkinTime: nowStr() })
-  ElMessage.success('核销成功，已开始计时'); await loadAll()
+  ElMessage.success('核销成功，已开始计时'); await refreshOrders()
 }
+
+// ---- 使用中操作 ----
 async function doExtend(s, minutes) {
   await api.post(`/sessions/${s.id}/extend`, { minutes })
   ElMessage.success('续时成功'); await loadSessions()
@@ -343,25 +396,8 @@ async function toggleLeave(s, action) {
   ElMessage.success(action === 'leave' ? '已登记临时离场，计时继续' : '已返回，继续计时')
   await loadSessions()
 }
-// ---- 优惠券 ----
-const couponVisible = ref(false)
-async function openMyCoupons() { await loadCoupons(); couponVisible.value = true }
-// ---- 改约 ----
-const rescheduleVisible = ref(false), rescheduleRow = ref(null)
-const rescheduleForm = reactive({ roomId: null, range: [] })
-function openReschedule(row) {
-  rescheduleRow.value = row; rescheduleForm.roomId = row.roomId
-  rescheduleForm.range = [row.startTime, row.endTime]; rescheduleVisible.value = true
-}
-async function doReschedule() {
-  if (!rescheduleForm.range || rescheduleForm.range.length !== 2) return ElMessage.warning('请选择新时段')
-  const res = await api.post(`/bookings/${rescheduleRow.value.id}/reschedule`, {
-    roomId: rescheduleForm.roomId, startTime: rescheduleForm.range[0], endTime: rescheduleForm.range[1]
-  })
-  ElMessage.success('改约成功：' + res.message)
-  rescheduleVisible.value = false
-  await loadAll()
-}
+
+// ---- 退厢结账 ----
 const checkoutVisible = ref(false), checkoutSession = ref(null)
 const checkoutForm = reactive({ endTime: '', payMethod: 'WALLET', couponId: null })
 async function openCheckout(s) {
@@ -378,22 +414,152 @@ async function doCheckout() {
   ElMessage.success(`结账成功，实付 ￥${res.paidAmount}`)
   checkoutVisible.value = false
   currentBill.value = res; billVisible.value = true
-  await loadAll()
+  await loadAll(); await loadCoupons()
 }
 async function openBill(row) { currentBill.value = await api.get(`/bills/${row.id}`); billVisible.value = true }
 
+// ---- 优惠券 / 流水 ----
+const couponVisible = ref(false)
+async function openMyCoupons() { await loadCoupons(); couponVisible.value = true }
 const txnVisible = ref(false), myTxns = ref([])
 async function openMyTxns() { myTxns.value = await api.get('/members/me/transactions'); txnVisible.value = true }
 
+// ---- 改约 ----
+const rescheduleVisible = ref(false), rescheduleRow = ref(null)
+const rescheduleForm = reactive({ roomId: null, range: [] })
+function openReschedule(row) {
+  rescheduleRow.value = row; rescheduleForm.roomId = row.roomId
+  rescheduleForm.range = [row.startTime, row.endTime]; rescheduleVisible.value = true
+}
+async function doReschedule() {
+  if (!rescheduleForm.range || rescheduleForm.range.length !== 2) return ElMessage.warning('请选择新的日期与时间')
+  const res = await api.post(`/bookings/${rescheduleRow.value.id}/reschedule`, {
+    roomId: rescheduleForm.roomId, startTime: rescheduleForm.range[0], endTime: rescheduleForm.range[1]
+  })
+  ElMessage.success('改约成功：' + res.message)
+  rescheduleVisible.value = false
+  await refreshOrders()
+}
+
+// ---- 存茶 ----
 const usagesVisible = ref(false), usageTarget = ref(null), usageList = ref([])
 async function openTeaUsages(t) { usageTarget.value = t; usageList.value = await api.get(`/tea/${t.id}/usages`); usagesVisible.value = true }
 
 function logout() { localStorage.clear(); router.push('/login') }
+
+onMounted(() => {
+  loadAll(); loadRooms(); loadCoupons(); loadTea()
+  tickTimer = setInterval(() => { nowTick.value = Date.now() }, 30000)
+})
+onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 </script>
 
 <style scoped>
-.balance { font-size: 20px; font-weight: 700; color: #14524c; margin-left: 4px; }
-.balance.gift { color: #b7791f; }
-:deep(.el-tabs__item.is-active) { color: #14524c; }
-:deep(.el-tabs__active-bar) { background-color: #14524c; }
+.cust-app { min-height: 100vh; background: linear-gradient(180deg, #0f423d 0, #0f423d 180px, #eef4f3 180px, #eef4f3 100%); padding-bottom: 36px; }
+.cust-header { max-width: 980px; margin: 0 auto; padding: 14px 16px 4px; }
+.cust-header-inner { display: flex; align-items: center; justify-content: space-between; color: #fff; }
+.cust-brand { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; letter-spacing: 1px; }
+.logo-mark { width: 30px; height: 30px; border-radius: 9px; background: rgba(255, 255, 255, .16); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
+.cust-head-actions { display: flex; align-items: center; gap: 4px; }
+.head-link { background: rgba(255, 255, 255, .12); color: #fff; border: 1px solid rgba(255, 255, 255, .35); border-radius: 16px; padding: 4px 12px; font-size: 12px; cursor: pointer; }
+
+.cust-main { max-width: 980px; margin: 0 auto; padding: 12px 16px 0; }
+
+.wallet-card { background: linear-gradient(135deg, #ffffff 0%, #f2faf8 100%); border-radius: 18px; padding: 18px 20px 14px; box-shadow: 0 10px 28px rgba(8, 50, 46, .16); border: 1px solid rgba(255, 255, 255, .8); margin-bottom: 14px; }
+.wallet-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.hello-name { font-size: 18px; font-weight: 700; color: #123f3a; }
+.hello-sub { font-size: 12px; color: #6b7a77; margin-top: 4px; }
+.wallet-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.wallet-balances { display: flex; gap: 12px; margin-top: 14px; }
+.bal-item { flex: 1; background: #f1f9f7; border: 1px solid #dcece9; border-radius: 12px; padding: 10px 12px; }
+.bal-item span { display: block; font-size: 12px; color: #6b7a77; }
+.bal-item b { display: block; font-size: 22px; color: #14524c; margin-top: 3px; letter-spacing: .3px; }
+.bal-item.gift { background: #fdf7ec; border-color: #f1e2c6; }
+.bal-item.gift b { color: #b27a19; }
+.wallet-expire { font-size: 11.5px; color: #9a8b70; margin-top: 8px; }
+
+.cust-nav { display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border-radius: 14px; padding: 5px; box-shadow: 0 3px 14px rgba(20, 82, 76, .08); margin-bottom: 14px; position: sticky; top: 8px; z-index: 10; border: 1px solid #e6f0ee; }
+.cust-nav button { position: relative; border: 0; background: transparent; padding: 9px 4px; border-radius: 10px; font-size: 13.5px; color: #5b6b68; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: 600; }
+.cust-nav button.active { background: #14524c; color: #fff; box-shadow: 0 4px 12px rgba(20, 82, 76, .25); }
+.nav-ico { width: 19px; height: 19px; border-radius: 50%; background: rgba(20, 82, 76, .1); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+.cust-nav button.active .nav-ico { background: rgba(255, 255, 255, .2); }
+.nav-dot { position: absolute; top: 3px; right: calc(50% - 46px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #d9534f; color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+
+.tab-panel { animation: fadeIn .2s ease; }
+@keyframes fadeIn { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.tip-card { background: #f8fcfb; }
+.tip-title { font-size: 13px; font-weight: 700; color: #14524c; margin-bottom: 6px; }
+.tips { margin: 0; padding-left: 18px; color: #5f6f6c; font-size: 12.5px; line-height: 1.9; }
+
+.session-card { border: 1px solid #cfe6e1; background: linear-gradient(180deg, #f7fcfa, #ffffff); border-radius: 14px; padding: 14px 14px 12px; margin-bottom: 12px; }
+.session-card.over { border-color: #efc7c7; background: #fff7f6; }
+.session-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.room-name { font-size: 16px; color: #14524c; margin-right: 6px; }
+.session-remain { font-size: 14px; font-weight: 700; color: #1f7a68; }
+.session-remain.over { color: #c74a4a; }
+.session-meta { font-size: 12px; color: #7a8885; margin-top: 8px; line-height: 1.6; }
+.session-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.session-actions .el-button + .el-button { margin-left: 0; }
+
+.order-card { border: 1px solid #e2eeeb; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; background: #fcfefd; }
+.order-card:last-child { margin-bottom: 0; }
+.order-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.order-time { font-size: 12.5px; color: #5d6d69; margin-left: 4px; }
+.order-body { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.order-amount { font-size: 16px; font-weight: 700; color: #14524c; }
+.order-code { font-size: 12.5px; color: #5d6d69; background: #f1f8f6; border-radius: 8px; padding: 3px 8px; }
+.order-code b { color: #b27a19; letter-spacing: 1px; font-size: 14px; }
+.order-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e2eeeb; }
+.order-actions .el-button + .el-button { margin-left: 0; }
+
+.bill-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 2px; border-bottom: 1px dashed #e6efed; flex-wrap: wrap; }
+.bill-row:last-child { border-bottom: 0; }
+.bill-title { font-size: 13.5px; font-weight: 700; color: #1f3c37; }
+
+.tea-item { border: 1px solid #e2eeeb; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; background: #fbfdfd; }
+.tea-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tea-head b { font-size: 15px; color: #14524c; }
+.tea-cat { font-size: 12px; color: #6b7a77; margin-left: 6px; }
+.tea-amount { margin-top: 8px; font-size: 13px; color: #3c4a47; }
+.tea-amount b { font-size: 20px; color: #14524c; }
+.tea-actions { margin-top: 8px; }
+
+.empty-box { text-align: center; padding: 28px 10px; color: #7a8885; }
+.empty-box p { margin: 0 0 12px; font-size: 13px; }
+.empty-box.small { padding: 16px 10px; }
+.empty-box.small p { margin: 0; }
+
+.book-dialog { display: flex; flex-direction: column; gap: 12px; }
+.book-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13.5px; background: #f6fbfa; border: 1px solid #e3efed; border-radius: 10px; padding: 9px 12px; flex-wrap: wrap; }
+.book-line b { color: #14524c; }
+.pkg-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quote-box { border: 1px dashed #cfe2de; border-radius: 12px; padding: 10px 12px; background: #fbfefd; }
+.quote-total { font-size: 14px; margin-bottom: 4px; }
+.quote-total b { color: #14524c; font-size: 20px; }
+.quote-seg { display: flex; justify-content: space-between; font-size: 12.5px; color: #5f6f6c; padding: 3px 0; }
+.field-block { display: flex; flex-direction: column; gap: 5px; }
+.field-block > label { font-size: 12px; color: #6b7a77; font-weight: 600; }
+.pay-group { display: flex; gap: 8px; flex-wrap: wrap; }
+.pay-group .el-radio { margin-right: 0; }
+
+.coupon-card { display: flex; gap: 12px; border: 1px solid #e4d3b0; border-radius: 12px; padding: 12px; margin-bottom: 10px; background: #fffbf3; }
+.coupon-card.disabled { opacity: .58; filter: grayscale(.4); }
+.coupon-left { width: 96px; flex: none; background: #f7e7c6; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px 4px; color: #8a5a0d; }
+.coupon-face { font-size: 19px; font-weight: 800; }
+.coupon-cond { font-size: 11px; margin-top: 2px; }
+.coupon-right { flex: 1; min-width: 0; }
+
+@media (max-width: 640px) {
+  .cust-app { background: linear-gradient(180deg, #0f423d 0, #0f423d 165px, #eef4f3 165px, #eef4f3 100%); }
+  .cust-header { padding: 12px 14px 2px; }
+  .cust-main { padding: 10px 12px 0; }
+  .wallet-card { padding: 14px 14px 12px; border-radius: 16px; }
+  .hello-name { font-size: 17px; }
+  .bal-item b { font-size: 19px; }
+  .cust-nav { top: 6px; margin-bottom: 12px; }
+  .cust-nav button { font-size: 12.5px; padding: 8px 2px; }
+  .nav-dot { right: calc(50% - 42px); }
+  .session-actions .el-button, .order-actions .el-button { flex: 1 1 auto; }
+}
 </style>
