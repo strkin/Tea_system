@@ -10,8 +10,12 @@ import com.tearoom.entity.Staff;
 import com.tearoom.mapper.MemberMapper;
 import com.tearoom.mapper.StaffMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -21,6 +25,7 @@ public class AuthService {
     private final StaffMapper staffMapper;
     private final MemberMapper memberMapper;
     private final TokenStore tokenStore;
+    private final SmsCodeService smsCodeService;
 
     public Map<String, Object> login(String account, String password) {
         if (account == null || password == null || account.isBlank() || password.isBlank())
@@ -43,6 +48,10 @@ public class AuthService {
                 .eq(Member::getPhone, account).eq(Member::getStatus, 1).last("limit 1"));
         if (member == null) throw new BizException("账号不存在，请检查员工账号或会员手机号");
         if (!PasswordUtil.matches(password, member.getPasswordHash())) throw new BizException("账号或密码错误");
+        return customerResult(member);
+    }
+
+    private Map<String, Object> customerResult(Member member) {
         String token = tokenStore.issue(new LoginUser(member.getId(), "CUSTOMER", member.getNickname(), member.getId(), null));
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("token", token);
@@ -52,6 +61,84 @@ public class AuthService {
         res.put("memberId", member.getId());
         res.put("member", member);
         return res;
+    }
+
+    /** 发送注册 / 找回密码验证码（演示模式下接口同时返回 devCode） */
+    public Map<String, Object> sendSmsCode(String phone, String scene) {
+        String p = phone == null ? null : phone.trim();
+        SmsCodeService.validatePhone(p);
+        String sc = smsCodeService.normalizeScene(scene);
+        Member existing = memberMapper.selectOne(new LambdaQueryWrapper<Member>()
+                .eq(Member::getPhone, p).last("limit 1"));
+        if (SmsCodeService.SCENE_REGISTER.equals(sc)) {
+            if (existing != null) throw new BizException("该手机号已注册，请直接登录或找回密码");
+        } else {
+            if (existing == null || existing.getStatus() == null || existing.getStatus() != 1) {
+                throw new BizException("该手机号尚未注册，请先注册");
+            }
+        }
+        return smsCodeService.send(p, sc);
+    }
+
+    /** 会员自助注册：校验短信验证码 → 创建会员（默认普通会员 1 级、无折扣、零余额）→ 自动登录 */
+    @Transactional
+    public Map<String, Object> register(String phone, String code, String password, String nickname) {
+        String p = phone == null ? null : phone.trim();
+        SmsCodeService.validatePhone(p);
+        validatePassword(password);
+        String nick = nickname == null ? "" : nickname.trim();
+        if (nick.isEmpty()) nick = "茶友" + p.substring(p.length() - 4);
+        if (nick.length() > 30) throw new BizException("昵称不能超过 30 个字");
+        Long exists = memberMapper.selectCount(new LambdaQueryWrapper<Member>().eq(Member::getPhone, p));
+        if (exists != null && exists > 0) throw new BizException("该手机号已注册，请直接登录或找回密码");
+        smsCodeService.verify(p, SmsCodeService.SCENE_REGISTER, code);
+        Member m = new Member();
+        m.setPhone(p);
+        m.setPasswordHash(PasswordUtil.hash(password));
+        m.setNickname(nick);
+        m.setMemberLevel(1);
+        m.setDiscountRate(BigDecimal.ONE);
+        m.setPrincipalBalance(BigDecimal.ZERO);
+        m.setGiftBalance(BigDecimal.ZERO);
+        m.setNoShowCount(0);
+        m.setStatus(1);
+        LocalDateTime now = LocalDateTime.now();
+        m.setCreatedAt(now);
+        m.setUpdatedAt(now);
+        try {
+            memberMapper.insert(m);
+        } catch (DuplicateKeyException e) {
+            throw new BizException("该手机号已注册，请直接登录或找回密码");
+        }
+        return customerResult(m);
+    }
+
+    /** 找回密码：校验短信验证码 → 更新密码 → 注销该会员所有旧登录 token */
+    @Transactional
+    public Map<String, Object> resetPassword(String phone, String code, String newPassword) {
+        String p = phone == null ? null : phone.trim();
+        SmsCodeService.validatePhone(p);
+        validatePassword(newPassword);
+        Member m = memberMapper.selectOne(new LambdaQueryWrapper<Member>()
+                .eq(Member::getPhone, p).last("limit 1"));
+        if (m == null || m.getStatus() == null || m.getStatus() != 1) throw new BizException("该手机号尚未注册，请先注册");
+        smsCodeService.verify(p, SmsCodeService.SCENE_RESET, code);
+        m.setPasswordHash(PasswordUtil.hash(newPassword));
+        m.setUpdatedAt(LocalDateTime.now());
+        memberMapper.updateById(m);
+        tokenStore.revokeByMemberId(m.getId());
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("reset", true);
+        res.put("phone", p);
+        res.put("message", "密码已重置，请使用新密码登录");
+        return res;
+    }
+
+    private static void validatePassword(String password) {
+        if (password == null || password.length() < 6 || password.length() > 20) {
+            throw new BizException("密码长度需为 6~20 位");
+        }
+        if (!password.equals(password.trim())) throw new BizException("密码不能包含首尾空格");
     }
 
     public void logout(String token) { tokenStore.revoke(token); }

@@ -56,3 +56,10 @@ wechat:
   pay-base-url: ${WECHAT_PAY_BASE_URL:https://api.mch.weixin.qq.com}
   api-base-url: ${WECHAT_API_BASE_URL:https://api.weixin.qq.com}
   mock-enabled: ${WECHAT_PAY_MOCK:true}
+
+# 注册 / 找回密码手机验证码（默认演示模式：验证码随接口返回并打印日志，不真正发短信）
+sms:
+  mock-enabled: ${SMS_MOCK_ENABLED:true}
+  code-ttl-seconds: ${SMS_CODE_TTL_SECONDS:300}
+  resend-seconds: ${SMS_RESEND_SECONDS:60}
+  max-attempts: ${SMS_MAX_ATTEMPTS:5}

@@ -20,6 +20,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) return true;
         String path = request.getRequestURI();
         if (!path.startsWith("/api/") || path.equals("/api/auth/login") || path.equals("/api/auth/wx-login")
+                || path.equals("/api/auth/register") || path.equals("/api/auth/sms/send") || path.equals("/api/auth/password/reset")
                 || path.equals("/api/pay/config") || path.equals("/api/pay/notify/wechat")) return true;
         String auth = request.getHeader("Authorization");
         String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : auth;

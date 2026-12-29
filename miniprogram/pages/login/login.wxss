@@ -166,6 +166,42 @@
   margin-top: 24rpx;
   font-size: 26rpx;
 }
+.switch-line.double {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.link-sep {
+  color: #c0cdca;
+  margin: 0 10rpx;
+}
+.code-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.code-input {
+  flex: 1;
+  min-width: 0;
+}
+.btn-code {
+  flex: none;
+  width: 220rpx;
+  height: 88rpx;
+  padding: 0 12rpx;
+  font-size: 24rpx;
+  border-radius: 18rpx;
+  background: #e8f4f1;
+  color: #14524c;
+  border: 1rpx solid #bfded8;
+  box-shadow: none;
+}
+.btn-code[disabled] {
+  background: #f1f6f5 !important;
+  color: #9db0ac !important;
+  border-color: #e2ecea !important;
+  opacity: 1;
+}
 .login-tip {
   margin-top: 28rpx;
   font-size: 22rpx;

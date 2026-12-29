@@ -36,6 +36,33 @@ public class AuthController {
         return Result.ok(wechatAuthService.wxLogin(code, phone, password));
     }
 
+    /** 发送手机验证码：body {phone, scene: REGISTER | RESET} */
+    @PostMapping("/sms/send")
+    public Result<Map<String, Object>> sendSms(@RequestBody Map<String, Object> body) {
+        String phone = body.get("phone") == null ? null : String.valueOf(body.get("phone"));
+        String scene = body.get("scene") == null ? null : String.valueOf(body.get("scene"));
+        return Result.ok(authService.sendSmsCode(phone, scene));
+    }
+
+    /** 会员自助注册：body {phone, code, password, nickname?}，成功后自动登录（返回 token 与会员信息） */
+    @PostMapping("/register")
+    public Result<Map<String, Object>> register(@RequestBody Map<String, Object> body) {
+        String phone = body.get("phone") == null ? null : String.valueOf(body.get("phone"));
+        String code = body.get("code") == null ? null : String.valueOf(body.get("code"));
+        String password = body.get("password") == null ? null : String.valueOf(body.get("password"));
+        String nickname = body.get("nickname") == null ? null : String.valueOf(body.get("nickname"));
+        return Result.ok(authService.register(phone, code, password, nickname));
+    }
+
+    /** 找回密码：body {phone, code, newPassword}，重置后注销该会员旧登录态 */
+    @PostMapping("/password/reset")
+    public Result<Map<String, Object>> resetPassword(@RequestBody Map<String, Object> body) {
+        String phone = body.get("phone") == null ? null : String.valueOf(body.get("phone"));
+        String code = body.get("code") == null ? null : String.valueOf(body.get("code"));
+        String newPassword = body.get("newPassword") == null ? null : String.valueOf(body.get("newPassword"));
+        return Result.ok(authService.resetPassword(phone, code, newPassword));
+    }
+
     @PostMapping("/logout")
     public Result<Void> logout(HttpServletRequest request) {
         String auth = request.getHeader("Authorization");

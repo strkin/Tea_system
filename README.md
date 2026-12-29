@@ -78,6 +78,7 @@ npm run build
 | 模块 | 完成情况 |
 | --- | --- |
 | 登录与权限 | 员工账号 / 会员手机号登录，Token 鉴权，员工分为**店长 / 店员 / 客服**三类（`STORE_MANAGER` / `CLERK` / `CUSTOMER_SERVICE`），顾客为独立角色；顾客数据按本人隔离，价格、包厢、发券、店长减免、日志查询、员工管理按角色限制；客服账号登录后直达消息中心 |
+| 注册与找回密码 | 顾客可在网页登录页与小程序登录页**自助注册**（手机号 + 短信验证码 + 昵称选填 + 密码），注册成功自动登录（小程序同时自动绑定当前微信，之后可一键登录）；**找回密码**通过注册手机号验证码设置新密码，重置成功后该会员所有旧登录 token 立即失效。验证码存 Redis（5 分钟有效、60 秒重发限制、连续输错 5 次作废、一次性使用，场景分为 `REGISTER` / `RESET`）；新会员默认 1 级、无折扣、零余额；员工账号仍由店长在员工管理中创建，不走公开注册 |
 | 员工管理（仅店长） | “员工管理”标签页展示全部员工（登录账号、姓名、类别标签、手机号、状态），可**新增员工**（类别可选店员 / 客服 / 店长，初始密码默认 123456；新增客服须填写手机号并显示在姓名后）与**启用 / 停用**（不能停用自己，停用后无法登录）；新增与启停写入操作日志 |
 | 包厢管理 | 包厢档案增改、启用/维护状态、实时占用状态卡片；按星期类型与闲时/忙时配置分时单价、包段价、阶梯加收、起步价、最低消费 |
 | 订厢、改约与核销 | 可订包厢查询（30 分钟槽位）、试算（**同时给出分时价与包段价，标出“更省”并默认选中更省的一种**，顾客端与管理台新建订厢一致，可手动切换）、创建订厢单、在线支付（模拟）/余额支付；**改约**（换时段/换包厢，重新计价、多退少补，金额增加需补差支付）、按距离开场时间分档退款、取消释放时段、核销开台；**待支付超时自动取消并释放时段**（默认 15 分钟，可配置）；**迟到爽约**由定时任务自动标记、释放时段并累计会员爽约次数 |
@@ -108,14 +109,14 @@ python scripts/concurrency_test.py --threads 50
 
 - **支付**：小程序已接入微信支付 APIv3 真实支付框架（JSAPI/NATIVE、回调验签解密、退款、幂等履约），但仓库不包含真实 AppID/商户号/私钥/平台证书与公网 HTTPS 回调域名，真实微信网络交互需自行配置后联调；回调使用固定平台证书文件验签（未做证书自动轮换），退款以同步接口返回为准（未接退款异步通知）；网页端旧 `POST /api/bookings/{id}/pay` 在线支付与旧 `/api/members/me/recharge` 仍为原有演示模拟逻辑，网页端储值余额支付不受影响。
 - **即时通讯**：文字消息采用 1~5 秒轮询刷新，未引入 WebSocket 长连接；不支持语音/视频通话；图片、文件、快捷话术等富媒体消息未支持。
-- **短信 / 公众号通知**：通知渠道目前仅站内消息（`t_notification` 表），短信、微信模板消息未接入；消息生成与渠道无关，后续可在 `NotificationService` 中按渠道分发。
+- **短信通道与站内通知**：注册/找回密码验证码默认使用**演示模式**（`SMS_MOCK_ENABLED=true`）：不真正发短信，验证码通过接口 `devCode` 返回并自动填入页面，同时写入后端日志；接入阿里云/腾讯云等真实短信网关需实现 `SmsSender` 并关闭演示模式（关闭后当前代码会提示短信通道未配置，避免假发送）。站内通知仍仅支持 `t_notification`，短信、微信模板消息未接入。
 - **多门店 / 加盟管控**：系统面向单店与小型连锁，未做多门店数据隔离与总部管控。
 - **智能门锁 / 电控联动**：无硬件设备，未实现扫码开门与自动断电；已在接口需求中作预留。
 - **优惠券自动到期提醒 / 批量发券**：优惠券到期在查询与核销时判断并置为已过期，未做独立的到期提醒任务与批量营销发券。
 
 ## 关键接口（节选）
 
-- `POST /api/auth/login` 员工账号 / 会员手机号密码登录；`POST /api/auth/wx-login` 微信小程序登录与首次手机号绑定（`{code, phone?, password?}`，未绑定返回 `needBind:true`）
+- `POST /api/auth/login` 员工账号 / 会员手机号密码登录；`POST /api/auth/wx-login` 微信小程序登录与首次手机号绑定（`{code, phone?, password?}`，未绑定返回 `needBind:true`）；`POST /api/auth/sms/send` 发送验证码（`{phone, scene:"REGISTER"|"RESET"}`，演示模式返回 `devCode`）；`POST /api/auth/register` 会员注册（`{phone, code, password, nickname?}`，成功自动登录返回 token 与会员信息）；`POST /api/auth/password/reset` 找回密码（`{phone, code, newPassword}`，成功后旧 token 失效）
 - `GET /api/rooms`、`POST/PUT /api/rooms`、`GET /api/rooms/{id}/price`、`POST /api/rooms/{id}/rules`、`PUT /api/rooms/{id}/package` 包厢与价格
 - `GET /api/bookings/available`、`POST /api/bookings/quote`、`POST /api/bookings`、`POST /api/bookings/{id}/pay`、`POST /api/bookings/{id}/reschedule`、`POST /api/bookings/{id}/cancel`
 - `POST /api/sessions/checkin`、`GET /api/sessions/active`、`POST /api/sessions/{id}/leave`、`POST /api/sessions/{id}/return`、`GET /api/sessions/{id}/extend-info`、`POST /api/sessions/{id}/extend`、`POST /api/sessions/{id}/change-room`、`POST /api/sessions/{id}/checkout`（可带 `couponId`、`manualDiscount`、`adjustReason`）
