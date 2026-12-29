@@ -54,17 +54,27 @@
                 <DateTimeRange v-model="bookForm.range" />
               </div>
               <div class="bf-actions">
-                <el-checkbox v-model="bookForm.usePackage">使用包段价</el-checkbox>
                 <span style="flex:1"></span>
                 <el-button @click="doQuote">试算</el-button>
                 <el-button type="primary" @click="createBooking">创建订厢</el-button>
               </div>
             </div>
+            <div v-if="quoteTime" class="admin-plan-row">
+              <span class="muted">计费方式</span>
+              <button type="button" class="admin-plan" :class="{ active: !bookForm.usePackage }" @click="bookForm.usePackage = false">
+                分时价 ￥{{ money(quoteTime.payableAmount) }}
+                <el-tag v-if="cheaperPlan === 'time'" size="small" type="success" round effect="dark">更省</el-tag>
+              </button>
+              <button v-if="adminPkgAvailable" type="button" class="admin-plan" :class="{ active: bookForm.usePackage }" @click="bookForm.usePackage = true">
+                包段价 ￥{{ money(quotePkg.payableAmount) }}
+                <el-tag v-if="cheaperPlan === 'pkg'" size="small" type="success" round effect="dark">更省</el-tag>
+              </button>
+            </div>
             <div v-if="quoteInfo" class="quote-line">
-              试算：{{ quoteInfo.totalMinutes }} 分钟，原价 ￥{{ quoteInfo.originalAmount }}，会员折扣 -￥{{ quoteInfo.memberDiscount }}，
-              <b>应付 ￥{{ quoteInfo.payableAmount }}</b>
+              试算：{{ quoteInfo.totalMinutes }} 分钟，原价 ￥{{ money(quoteInfo.originalAmount) }}，会员折扣 -￥{{ money(quoteInfo.memberDiscount) }}，
+              <b>应付 ￥{{ money(quoteInfo.payableAmount) }}</b>
               <span v-if="quoteInfo.packageUsed">（已用包段价）</span>
-              <span v-for="(s, i) in quoteInfo.segments" :key="i" class="seg-chip">[{{ segType(s.segmentType) }} {{ s.durationMinutes }}分 ￥{{ s.amount }}]</span>
+              <span v-for="(s, i) in quoteInfo.segments" :key="i" class="seg-chip">[{{ segType(s.segmentType) }} {{ s.durationMinutes }}分 ￥{{ money(s.amount) }}]</span>
             </div>
             <p class="muted mt8">新订厢需先支付后才能核销开台；取消按距离开场时间分档退款，开场前可改约。</p>
           </div>
@@ -712,14 +722,31 @@ const dayTypeName = t => ({ 1: '工作日', 2: '周末', 3: '节假日' }[t] || 
 const teaReminders = computed(() => teaList.value.filter(t => t.nearExpire || (t.status === 1 && t.daysLeft < 0)))
 
 // ---- 订厢 ----
+const money = v => Number(v ?? 0).toFixed(2)
 const bookForm = reactive({ memberId: null, roomId: null, range: [], usePackage: false })
-const quoteInfo = ref(null)
+const quoteTime = ref(null), quotePkg = ref(null)
+const adminPkgAvailable = computed(() => !!(quotePkg.value && quotePkg.value.packageUsed))
+const cheaperPlan = computed(() => {
+  if (!quoteTime.value || !adminPkgAvailable.value) return null
+  const a = Number(quoteTime.value.payableAmount), b = Number(quotePkg.value.payableAmount)
+  return b < a ? 'pkg' : a < b ? 'time' : null
+})
+const quoteInfo = computed(() => (bookForm.usePackage ? quotePkg.value : quoteTime.value))
 async function doQuote() {
   if (!bookForm.roomId || !bookForm.range || bookForm.range.length !== 2) return ElMessage.warning('请选择包厢与起止时间')
-  quoteInfo.value = await api.post('/bookings/quote', {
-    roomId: bookForm.roomId, memberId: bookForm.memberId,
-    startTime: bookForm.range[0], endTime: bookForm.range[1], usePackage: bookForm.usePackage
-  })
+  const base = { roomId: bookForm.roomId, memberId: bookForm.memberId, startTime: bookForm.range[0], endTime: bookForm.range[1] }
+  try {
+    const [t, p] = await Promise.all([
+      api.post('/bookings/quote', { ...base, usePackage: false }),
+      api.post('/bookings/quote', { ...base, usePackage: true }).catch(() => null)
+    ])
+    quoteTime.value = t
+    quotePkg.value = p
+    // 默认选中更省的一种计费方式
+    bookForm.usePackage = !!(p && p.packageUsed && Number(p.payableAmount) < Number(t.payableAmount))
+  } catch (e) {
+    quoteTime.value = null; quotePkg.value = null
+  }
 }
 async function createBooking() {
   if (!bookForm.memberId || !bookForm.roomId || !bookForm.range || bookForm.range.length !== 2) return ElMessage.warning('请完整填写订厢信息')
@@ -728,7 +755,7 @@ async function createBooking() {
     startTime: bookForm.range[0], endTime: bookForm.range[1], usePackage: bookForm.usePackage
   })
   ElMessage.success(`订厢成功：${res.bookingNo}，应付 ￥${res.totalAmount}，入场码 ${res.entryCode}`)
-  quoteInfo.value = null; bookForm.range = []
+  quoteTime.value = null; quotePkg.value = null; bookForm.range = []
   await loadBase()
 }
 
@@ -1005,6 +1032,11 @@ onBeforeUnmount(() => { chartInstances.forEach(c => c && c.dispose()); chartInst
 .bf-item > label { font-size: 12px; color: #6b7a77; font-weight: 600; padding-left: 2px; }
 .bf-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .quote-line { margin-top: 10px; font-size: 13px; color: #4a5f5b; background: #f5fbfa; border: 1px solid #e0eeeb; border-radius: 10px; padding: 8px 12px; line-height: 1.9; }
+.admin-plan-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
+.admin-plan { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-weight: 600; color: #21433f; cursor: pointer;
+  border: 1.5px solid #dfe9e7; border-radius: 10px; padding: 7px 12px; background: #fff; transition: border-color .15s, background .15s; }
+.admin-plan:hover { border-color: #8fc2b8; }
+.admin-plan.active { border-color: #14524c; background: #f2faf8; box-shadow: 0 0 0 2px rgba(20, 82, 76, .12); color: #14524c; }
 .quote-line b { color: #14524c; font-size: 15px; }
 .seg-chip { margin-left: 8px; color: #6a7c78; }
 @media (max-width: 900px) {

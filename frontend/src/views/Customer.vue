@@ -59,7 +59,7 @@
           <ul class="tips">
             <li>时间以 30 分钟为单位，到店后扫码核销才开始计时。</li>
             <li>可用储值余额或在线支付；开场前取消按距离开场时间分档退款，开场前可改约。</li>
-            <li>勾选“使用包段价”更划算：包段时长内一口价，超出按阶梯计费。</li>
+            <li>选好包厢后会同时给出“分时价”和“包段价”，自动标出更省的一种并默认选中，可手动切换。</li>
           </ul>
         </div>
       </section>
@@ -167,17 +167,37 @@
       <div class="book-dialog">
         <div class="book-line"><span class="muted">到店时段</span><b>{{ range?.[0]?.slice(0, 16) }} ~ {{ range?.[1]?.slice(0, 16) }}</b></div>
         <div class="book-line"><span class="muted">包厢信息</span><span>{{ bookRoom?.roomType }} · 可坐 {{ bookRoom?.capacity }} 人</span></div>
-        <div class="pkg-row">
-          <el-switch v-model="bookUsePkg" active-text="使用包段价（更划算）" @change="doQuote" />
-          <el-button size="small" round @click="doQuote">重新试算</el-button>
+        <div class="muted plan-tip">选择计费方式（已按你的会员折扣计算）</div>
+        <div class="plan-grid" v-if="quoteTime">
+          <button type="button" class="plan-card" :class="{ active: !bookUsePkg }" @click="bookUsePkg = false">
+            <div class="plan-head">
+              <span class="plan-name">按分时计费</span>
+              <el-tag v-if="planBadge.time" size="small" type="success" round effect="dark">更省</el-tag>
+            </div>
+            <div class="plan-price"><i>￥</i>{{ money(quoteTime.payableAmount) }}</div>
+            <div class="plan-sub">{{ planSub(quoteTime, 'time') }}</div>
+          </button>
+          <button v-if="pkgAvailable" type="button" class="plan-card" :class="{ active: bookUsePkg }" @click="bookUsePkg = true">
+            <div class="plan-head">
+              <span class="plan-name">使用包段价</span>
+              <el-tag v-if="planBadge.pkg" size="small" type="success" round effect="dark">更省</el-tag>
+            </div>
+            <div class="plan-price"><i>￥</i>{{ money(quotePkg.payableAmount) }}</div>
+            <div class="plan-sub">{{ planSub(quotePkg, 'pkg') }}</div>
+          </button>
         </div>
+        <div v-else-if="quoteLoading" class="muted">正在计算分时价与包段价…</div>
+        <div v-else class="muted">暂时无法获取报价，请关闭后重试</div>
+        <div v-if="quoteTime && !pkgAvailable" class="muted plan-note">该包厢暂未配置包段价，仅按分时计费。</div>
         <div v-if="quote" class="quote-box">
-          <div class="quote-total">应付 <b>￥{{ quote.payableAmount }}</b><span v-if="quote.memberDiscount > 0" class="muted">（原价 ￥{{ quote.originalAmount }}，会员优惠 -￥{{ quote.memberDiscount }}）</span></div>
-          <div class="quote-seg" v-for="(s, i) in quote.segments" :key="i">
-            <span>{{ segType(s.segmentType) }} · {{ s.durationMinutes }} 分钟</span><span>￥{{ s.amount }}</span>
+          <div class="quote-total">{{ bookUsePkg ? '包段' : '分时' }}明细
+            <span v-if="quote.memberDiscount > 0" class="muted">原价 ￥{{ money(quote.originalAmount) }}，会员优惠 -￥{{ money(quote.memberDiscount) }}</span>
           </div>
+          <div class="quote-seg" v-for="(s, i) in quote.segments" :key="i">
+            <span>{{ segType(s.segmentType) }} · {{ s.durationMinutes }} 分钟</span><span>￥{{ money(s.amount) }}</span>
+          </div>
+          <div class="quote-foot">应付 <b>￥{{ money(quote.payableAmount) }}</b></div>
         </div>
-        <div v-else class="muted">点击“重新试算”查看价格明细</div>
       </div>
       <template #footer>
         <el-button round @click="bookVisible = false">再看看</el-button>
@@ -444,17 +464,43 @@ async function searchRooms() {
 }
 
 // ---- 预订 ----
-const bookVisible = ref(false), bookRoom = ref(null), bookUsePkg = ref(false), quote = ref(null), booking = ref(false)
+const bookVisible = ref(false), bookRoom = ref(null), bookUsePkg = ref(false), booking = ref(false)
+const quoteTime = ref(null), quotePkg = ref(null), quoteLoading = ref(false)
+const quote = computed(() => (bookUsePkg.value ? quotePkg.value : quoteTime.value))
+const pkgAvailable = computed(() => !!(quotePkg.value && quotePkg.value.packageUsed))
+const cheaperPlan = computed(() => {
+  if (!quoteTime.value || !pkgAvailable.value) return null
+  const a = Number(quoteTime.value.payableAmount), b = Number(quotePkg.value.payableAmount)
+  return b < a ? 'pkg' : a < b ? 'time' : null
+})
+const planBadge = computed(() => ({ time: cheaperPlan.value === 'time', pkg: cheaperPlan.value === 'pkg' }))
+const money = v => Number(v ?? 0).toFixed(2)
+function planSub(q, mode) {
+  if (!q) return ''
+  if (mode === 'pkg') return '包段时长内一口价，超出按阶梯加收'
+  return q.memberDiscount > 0 ? `原价 ￥${money(q.originalAmount)}，会员优惠 -￥${money(q.memberDiscount)}` : `原价 ￥${money(q.originalAmount)}，按闲时/忙时单价分段计算`
+}
 async function doQuote() {
   if (!bookRoom.value || !range.value || range.value.length !== 2) return
+  const base = { roomId: bookRoom.value.id, startTime: range.value[0], endTime: range.value[1] }
+  quoteLoading.value = true
   try {
-    quote.value = await api.post('/bookings/quote', {
-      roomId: bookRoom.value.id, startTime: range.value[0], endTime: range.value[1], usePackage: bookUsePkg.value
-    })
-  } catch (e) { quote.value = null }
+    const [t, p] = await Promise.all([
+      api.post('/bookings/quote', { ...base, usePackage: false }),
+      api.post('/bookings/quote', { ...base, usePackage: true }).catch(() => null)
+    ])
+    quoteTime.value = t
+    quotePkg.value = p
+    // 默认选中更省的一种计费方式
+    bookUsePkg.value = !!(p && p.packageUsed && Number(p.payableAmount) < Number(t.payableAmount))
+  } catch (e) {
+    quoteTime.value = null; quotePkg.value = null
+  } finally { quoteLoading.value = false }
 }
 function openBook(room) {
-  bookRoom.value = room; bookUsePkg.value = false; quote.value = null; bookVisible.value = true
+  bookRoom.value = room; bookUsePkg.value = false
+  quoteTime.value = null; quotePkg.value = null
+  bookVisible.value = true
   doQuote()
 }
 async function createBooking() {
@@ -727,6 +773,21 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 .book-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13.5px; background: #f6fbfa; border: 1px solid #e3efed; border-radius: 10px; padding: 9px 12px; flex-wrap: wrap; }
 .book-line b { color: #14524c; }
 .pkg-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.plan-tip { font-size: 12px; }
+.plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.plan-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; font: inherit; cursor: pointer;
+  border: 1.5px solid #dfe9e7; border-radius: 12px; padding: 11px 12px; background: #fff; color: inherit; transition: border-color .15s, box-shadow .15s, background .15s; }
+.plan-card:hover { border-color: #8fc2b8; }
+.plan-card.active { border-color: #14524c; background: #f2faf8; box-shadow: 0 0 0 2px rgba(20, 82, 76, .12); }
+.plan-head { display: flex; align-items: center; gap: 6px; width: 100%; flex-wrap: wrap; }
+.plan-name { font-size: 13px; font-weight: 700; color: #21433f; }
+.plan-price { font-size: 24px; font-weight: 800; color: #14524c; line-height: 1.15; }
+.plan-price i { font-style: normal; font-size: 14px; font-weight: 700; margin-right: 1px; }
+.plan-sub { font-size: 11.5px; color: #6b7d79; line-height: 1.45; }
+.plan-note { font-size: 12px; }
+.quote-foot { text-align: right; font-size: 13px; color: #5f6f6c; border-top: 1px dashed #d8e7e4; margin-top: 6px; padding-top: 6px; }
+.quote-foot b { color: #14524c; font-size: 18px; }
+@media (max-width: 420px) { .plan-grid { grid-template-columns: 1fr; } }
 .quote-box { border: 1px dashed #cfe2de; border-radius: 12px; padding: 10px 12px; background: #fbfefd; }
 .quote-total { font-size: 14px; margin-bottom: 4px; }
 .quote-total b { color: #14524c; font-size: 20px; }
