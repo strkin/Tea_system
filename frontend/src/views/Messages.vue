@@ -322,7 +322,10 @@ function onDraftKey(e) {
 
 function senderLabel(m) {
   if (m.mine) return '我'
-  if (detail.value?.type === 'SERVICE' && isCustomer.value) return m.senderName ? '客服 · ' + m.senderName : '客服'
+  if (detail.value?.type === 'SERVICE' && isCustomer.value) {
+    const base = m.senderName ? '客服 · ' + m.senderName : '客服'
+    return m.senderPhone ? `${base}（${m.senderPhone}）` : base
+  }
   return m.senderName || '对方'
 }
 function peerChar() {

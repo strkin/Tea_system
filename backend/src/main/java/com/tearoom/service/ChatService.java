@@ -349,6 +349,13 @@ public class ChatService {
         map.put("senderType", m.getSenderType());
         map.put("senderId", m.getSenderId());
         map.put("senderName", m.getSenderName());
+        // 员工消息附带联系电话，顾客端显示为“客服 · 姓名（电话）”
+        if ("STAFF".equals(m.getSenderType())) {
+            Staff st = staffMapper.selectById(m.getSenderId());
+            map.put("senderPhone", st == null ? null : st.getPhone());
+        } else {
+            map.put("senderPhone", null);
+        }
         map.put("content", m.getContent());
         map.put("createdAt", m.getCreatedAt());
         map.put("mine", mine);
