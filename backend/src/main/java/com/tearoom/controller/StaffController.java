@@ -54,6 +54,7 @@ public class StaffController {
         if (staffName == null || staffName.length() > 30) throw new BizException("请填写员工姓名（不超过 30 字）");
         if (phone != null && phone.length() > 20) throw new BizException("手机号格式不正确");
         if (!ROLES.contains(role)) throw new BizException("请选择员工类别（店长 / 店员 / 客服）");
+        if (ROLE_SERVICE.equals(role) && phone == null) throw new BizException("请填写客服联系电话");
         if (password == null) password = "123456";
         if (password.length() < 6 || password.length() > 20) throw new BizException("密码长度需为 6~20 位");
 

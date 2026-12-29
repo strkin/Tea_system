@@ -325,10 +325,12 @@
                 <el-button size="small" @click="loadStaff">刷新</el-button>
               </span>
             </div>
-            <p class="muted" style="margin-top:-4px">员工分为店长、店员、客服三类：店长可管理包厢价格、运营规则与员工；客服登录后直接进入消息中心，接待顾客咨询、接听语音来电。</p>
+            <p class="muted" style="margin-top:-4px">员工分为店长、店员、客服三类：店长可管理包厢价格、运营规则与员工；客服登录后直接进入消息中心，接待顾客咨询。</p>
             <el-table :data="staffList" size="small" border empty-text="暂无员工">
               <el-table-column label="登录账号" prop="username" width="130" />
-              <el-table-column label="姓名" prop="staffName" width="140" />
+              <el-table-column label="姓名" width="220">
+                <template #default="{ row }">{{ staffDisplayName(row) }}</template>
+              </el-table-column>
               <el-table-column label="类别" width="100">
                 <template #default="{ row }">
                   <el-tag size="small" round :type="roleTag(row.role)">{{ roleLabel(row.role) }}</el-tag>
@@ -666,10 +668,10 @@
         </el-form-item>
         <el-form-item label="登录账号"><el-input v-model="staffForm.username" placeholder="3~30 位字母、数字或下划线" /></el-form-item>
         <el-form-item label="员工姓名"><el-input v-model="staffForm.staffName" placeholder="如：客服小林" /></el-form-item>
-        <el-form-item label="手机号"><el-input v-model="staffForm.phone" placeholder="选填" /></el-form-item>
+        <el-form-item label="手机号"><el-input v-model="staffForm.phone" :placeholder="staffForm.role === 'CUSTOMER_SERVICE' ? '客服必填，显示在姓名后' : '选填'" /></el-form-item>
         <el-form-item label="初始密码"><el-input v-model="staffForm.password" placeholder="默认 123456（6~20 位）" /></el-form-item>
       </el-form>
-      <p class="muted">客服账号登录后会直接进入消息中心，可接待顾客咨询、接听语音来电，并与顾客/店员发起会话。</p>
+      <p class="muted">客服账号登录后会直接进入消息中心，可接待顾客咨询，并与顾客/店员发起会话；客服姓名后会显示联系电话。</p>
       <template #footer>
         <el-button @click="staffVisible = false">取消</el-button>
         <el-button type="primary" style="background:#14524c" @click="saveStaff">保存</el-button>
@@ -700,6 +702,7 @@ const canManage = role === 'STORE_MANAGER'
 const currentStaffId = Number(localStorage.getItem('tea_user_id') || 0)
 const roleLabel = r => ({ STORE_MANAGER: '店长', CLERK: '店员', CUSTOMER_SERVICE: '客服' }[r] || r)
 const roleTag = r => ({ STORE_MANAGER: 'warning', CLERK: 'info', CUSTOMER_SERVICE: 'success' }[r] || 'info')
+const staffDisplayName = row => row.role === 'CUSTOMER_SERVICE' && row.phone ? `${row.staffName}（${row.phone}）` : row.staffName
 
 const initTab = String(route.query.tab || 'ops')
 const tab = ref(['ops', 'rooms', 'members', 'tea', 'stats', 'staff'].includes(initTab) && (initTab !== 'staff' || canManage) ? initTab : 'ops')
@@ -784,6 +787,7 @@ function openStaffDialog() {
 }
 async function saveStaff() {
   if (!staffForm.username.trim() || !staffForm.staffName.trim()) return ElMessage.warning('请填写登录账号与员工姓名')
+  if (staffForm.role === 'CUSTOMER_SERVICE' && !staffForm.phone.trim()) return ElMessage.warning('请填写客服联系电话')
   const body = { ...staffForm, password: staffForm.password.trim() || undefined }
   await api.post('/staff', body)
   ElMessage.success('员工已新增')

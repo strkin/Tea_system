@@ -349,13 +349,18 @@ public class ChatService {
         map.put("senderType", m.getSenderType());
         map.put("senderId", m.getSenderId());
         map.put("senderName", m.getSenderName());
-        // 员工消息附带联系电话，顾客端显示为“客服 · 姓名（电话）”
+        // 员工消息附带角色与联系电话，客服展示时在姓名后追加“（电话）”
+        String senderRole = null;
+        String senderPhone = null;
         if ("STAFF".equals(m.getSenderType())) {
             Staff st = staffMapper.selectById(m.getSenderId());
-            map.put("senderPhone", st == null ? null : st.getPhone());
-        } else {
-            map.put("senderPhone", null);
+            if (st != null) {
+                senderRole = st.getRole();
+                senderPhone = st.getPhone();
+            }
         }
+        map.put("senderRole", senderRole);
+        map.put("senderPhone", senderPhone);
         map.put("content", m.getContent());
         map.put("createdAt", m.getCreatedAt());
         map.put("mine", mine);
@@ -372,7 +377,12 @@ public class ChatService {
     private String staffTitle(Staff s) {
         String rn = roleName(s.getRole());
         String sn = s.getStaffName() == null ? rn : s.getStaffName();
-        return sn.contains(rn) ? sn : sn + "（" + rn + "）";
+        String title = sn.contains(rn) ? sn : sn + "（" + rn + "）";
+        // 所有客服统一在名称后追加联系电话
+        if ("CUSTOMER_SERVICE".equals(s.getRole()) && s.getPhone() != null && !s.getPhone().isBlank()) {
+            title = title + "（" + s.getPhone().trim() + "）";
+        }
+        return title;
     }
 
     /** 会话标题 [0] 与副标题 [1]，按查看者视角不同 */
