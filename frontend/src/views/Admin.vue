@@ -4,6 +4,7 @@
       <div class="brand">茶 · 共享茶室运营台</div>
       <div class="user">
         <NotificationBell />
+        <span class="link" @click="$router.push('/admin/messages')">客服消息</span>
         <span>{{ roleName }}：{{ userName }}</span>
         <span class="link" @click="logout">退出登录</span>
       </div>

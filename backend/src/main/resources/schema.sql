@@ -290,3 +290,39 @@ INSERT IGNORE INTO t_sys_config (cfg_key, cfg_value, cfg_name, cfg_unit, min_val
 ('noshow_grace_minutes', '30', '迟到保留时长', '分钟', 5, 180, 7),
 ('noshow_limit', '3', '爽约限制次数（0 为不限）', '次', 0, 20, 8),
 ('noshow_block_days', '7', '爽约限制预订时长', '天', 1, 90, 9);
+
+CREATE TABLE IF NOT EXISTS t_chat_conversation (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  conv_type VARCHAR(16) NOT NULL COMMENT 'SERVICE 顾客↔客服 / INTERNAL 员工之间',
+  member_id BIGINT NULL COMMENT 'SERVICE 会话对应的会员',
+  staff_low_id BIGINT NULL COMMENT 'INTERNAL 会话中员工 id 较小的一方',
+  staff_high_id BIGINT NULL COMMENT 'INTERNAL 会话中员工 id 较大的一方',
+  last_content VARCHAR(255) NULL COMMENT '最后一条消息摘要',
+  last_time DATETIME NULL COMMENT '最后一条消息时间',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_chat_service_member (member_id),
+  UNIQUE KEY uk_chat_internal_pair (staff_low_id, staff_high_id),
+  KEY idx_chat_last_time (last_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客服/内部会话表';
+
+CREATE TABLE IF NOT EXISTS t_chat_message (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  conversation_id BIGINT NOT NULL,
+  sender_type VARCHAR(10) NOT NULL COMMENT 'MEMBER / STAFF',
+  sender_id BIGINT NOT NULL,
+  sender_name VARCHAR(50) NOT NULL,
+  content VARCHAR(1000) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_chat_msg_conv (conversation_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客服会话消息表';
+
+CREATE TABLE IF NOT EXISTS t_chat_read (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  conversation_id BIGINT NOT NULL,
+  reader_type VARCHAR(10) NOT NULL COMMENT 'MEMBER / STAFF',
+  reader_id BIGINT NOT NULL,
+  last_read_message_id BIGINT NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_chat_read (conversation_id, reader_type, reader_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话已读游标表';

@@ -19,14 +19,14 @@ api.interceptors.response.use(
         localStorage.removeItem('tea_token')
         router.push('/login')
       }
-      ElMessage.error(body.message || '请求失败')
+      if (!res.config?.silent) ElMessage.error(body.message || '请求失败')
       return Promise.reject(new Error(body.message || '请求失败'))
     }
     return body
   },
   err => {
     const msg = err?.response?.data?.message || err.message || '网络异常'
-    ElMessage.error(msg)
+    if (!err?.config?.silent) ElMessage.error(msg)
     return Promise.reject(err)
   }
 )

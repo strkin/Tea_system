@@ -4,6 +4,7 @@
       <div class="cust-header-inner">
         <div class="cust-brand"><span class="logo-mark">茶</span><span>共享茶室</span></div>
         <div class="cust-head-actions">
+          <button class="head-link head-service" @click="goService">联系客服</button>
           <NotificationBell />
           <button class="head-link" @click="logout">退出</button>
         </div>
@@ -682,6 +683,7 @@ function applyRouteQuery(q) {
 const isFutureTime = s => !!s && new Date(String(s).replace(' ', 'T')).getTime() > Date.now()
 
 function logout() { localStorage.clear(); router.push('/login') }
+function goService() { router.push({ path: '/customer/messages', query: { service: 1 } }) }
 
 onMounted(() => {
   loadAll(); loadRooms(); loadCoupons(); loadTea(); loadPackages()
@@ -700,6 +702,7 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 .logo-mark { width: 30px; height: 30px; border-radius: 9px; background: rgba(255, 255, 255, .16); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
 .cust-head-actions { display: flex; align-items: center; gap: 4px; }
 .head-link { background: rgba(255, 255, 255, .12); color: #fff; border: 1px solid rgba(255, 255, 255, .35); border-radius: 16px; padding: 4px 12px; font-size: 12px; cursor: pointer; }
+.head-link.head-service { background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .6); font-weight: 600; }
 
 .cust-main { max-width: 980px; margin: 0 auto; padding: 12px 16px 0; }
 

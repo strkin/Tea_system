@@ -4,6 +4,7 @@ import com.tearoom.common.AuthContext;
 import com.tearoom.common.BizException;
 import com.tearoom.common.Result;
 import com.tearoom.entity.Notification;
+import com.tearoom.service.ChatService;
 import com.tearoom.service.NotificationService;
 import com.tearoom.service.NotifyScheduler;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import java.util.Map;
 public class NotificationController {
     private final NotificationService notificationService;
     private final NotifyScheduler notifyScheduler;
+    private final ChatService chatService;
 
     @GetMapping
     public Result<List<Notification>> list() {
@@ -40,7 +42,8 @@ public class NotificationController {
     @GetMapping("/unread-count")
     public Result<Map<String, Object>> unreadCount() {
         Map<String, Object> res = new LinkedHashMap<>();
-        res.put("count", notificationService.unreadCount(AuthContext.get()));
+        // 未读角标 = 系统通知未读 + 客服/同事会话未读
+        res.put("count", notificationService.unreadCount(AuthContext.get()) + chatService.unreadCount(AuthContext.get()));
         return Result.ok(res);
     }
 
