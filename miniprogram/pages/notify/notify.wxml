@@ -1,0 +1,53 @@
+<view class="page notify-page">
+  <view class="page-body">
+    <view wx:if="{{loading}}" class="card loading-box">正在加载通知…</view>
+
+    <view wx:elif="{{loadError}}" class="card error-box">
+      <view class="empty-ico">!</view>
+      <view class="error-text">{{loadError}}</view>
+      <button class="btn btn-ghost btn-sm" bindtap="onRetry">重新加载</button>
+    </view>
+
+    <block wx:else>
+      <!-- 会话头部 -->
+      <view class="notify-head">
+        <view class="notify-avatar avatar-{{category}}">{{catChar}}</view>
+        <view class="notify-head-main">
+          <view class="notify-title">{{title}}</view>
+          <view wx:if="{{subtitle}}" class="notify-sub">{{subtitle}}</view>
+          <view class="notify-count">共 {{messageCount}} 条通知 · 打开本页即已读</view>
+        </view>
+      </view>
+
+      <!-- 时间线 -->
+      <view wx:if="{{!messageCount}}" class="card empty">
+        <view class="empty-ico">信</view>
+        <view class="empty-sub">该会话暂无通知内容</view>
+      </view>
+
+      <view wx:else class="timeline">
+        <block wx:for="{{messages}}" wx:key="id">
+          <view wx:if="{{item.showDay}}" class="day-sep"><text class="day-sep-text">{{item.dayText}}</text></view>
+          <view class="notify-item">
+            <view class="timeline-rail">
+              <view class="timeline-dot"></view>
+              <view class="timeline-line"></view>
+            </view>
+            <view class="notify-card">
+              <view class="notify-item-head">
+                <text class="notify-item-title">{{item.title}}</text>
+                <text class="notify-item-time">{{item.timeText}}</text>
+              </view>
+              <view class="notify-item-content"><text user-select="{{true}}">{{item.content}}</text></view>
+            </view>
+          </view>
+        </block>
+      </view>
+
+      <!-- 业务入口 -->
+      <view wx:if="{{action}}" class="notify-action">
+        <button class="btn btn-primary notify-action-btn" bindtap="onAction">{{action.label}}</button>
+      </view>
+    </block>
+  </view>
+</view>

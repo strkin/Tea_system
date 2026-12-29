@@ -326,3 +326,50 @@ CREATE TABLE IF NOT EXISTS t_chat_read (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_chat_read (conversation_id, reader_type, reader_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话已读游标表';
+
+CREATE TABLE IF NOT EXISTS t_member_openid (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  member_id BIGINT NOT NULL,
+  openid VARCHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_member_openid_openid (openid),
+  UNIQUE KEY uk_member_openid_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会员微信小程序 openid 绑定表';
+
+CREATE TABLE IF NOT EXISTS t_payment_order (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  pay_no VARCHAR(64) NOT NULL,
+  biz_type VARCHAR(20) NOT NULL COMMENT 'BOOKING 订厢 / RECHARGE 储值充值',
+  biz_id BIGINT NULL COMMENT '业务单 id（订厢单 id；充值为空）',
+  member_id BIGINT NOT NULL,
+  amount DECIMAL(10,2) NOT NULL,
+  channel VARCHAR(16) NOT NULL COMMENT 'JSAPI 小程序支付 / NATIVE 扫码支付',
+  status VARCHAR(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / SUCCESS / CLOSED / FAILED / REFUNDED',
+  prepay_id VARCHAR(128) NULL,
+  code_url VARCHAR(512) NULL,
+  transaction_id VARCHAR(64) NULL,
+  payer_openid VARCHAR(64) NULL,
+  paid_amount DECIMAL(10,2) NULL,
+  paid_at DATETIME NULL,
+  closed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_pay_no (pay_no),
+  KEY idx_pay_biz (biz_type, biz_id),
+  KEY idx_pay_member (member_id),
+  KEY idx_pay_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='统一支付订单表';
+
+CREATE TABLE IF NOT EXISTS t_payment_refund (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  refund_no VARCHAR(64) NOT NULL,
+  pay_no VARCHAR(64) NOT NULL,
+  amount DECIMAL(10,2) NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'PROCESSING' COMMENT 'PROCESSING / SUCCESS / FAILED',
+  reason VARCHAR(255) NULL,
+  refund_id VARCHAR(64) NULL COMMENT '微信退款单号',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_refund_no (refund_no),
+  KEY idx_refund_pay (pay_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付退款记录表';

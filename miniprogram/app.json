@@ -1,0 +1,54 @@
+{
+  "pages": [
+    "pages/login/login",
+    "pages/index/index",
+    "pages/booking/booking",
+    "pages/orders/orders",
+    "pages/messages/messages",
+    "pages/chat/chat",
+    "pages/notify/notify",
+    "pages/mine/mine",
+    "pages/tea/tea"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#14524c",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "共享茶室",
+    "backgroundColor": "#eef4f3",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#7b8b88",
+    "selectedColor": "#14524c",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/booking/booking",
+        "text": "订厢"
+      },
+      {
+        "pagePath": "pages/orders/orders",
+        "text": "订单"
+      },
+      {
+        "pagePath": "pages/messages/messages",
+        "text": "消息"
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "我的"
+      }
+    ]
+  },
+  "networkTimeout": {
+    "request": 20000
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

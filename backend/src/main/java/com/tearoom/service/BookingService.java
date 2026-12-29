@@ -8,6 +8,7 @@ import com.tearoom.common.LoginUser;
 import com.tearoom.entity.*;
 import com.tearoom.mapper.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,7 @@ public class BookingService {
     private final NotificationService notificationService;
     private final OperationLogService logService;
     private final SysConfigService sysConfigService;
+    private final ObjectProvider<PaymentService> paymentServiceProvider;
 
     public Map<String, Object> quote(Long roomId, LocalDateTime start, LocalDateTime end, boolean usePackage, Long memberId) {
         Member m = memberId == null ? null : memberMapper.selectById(memberId);
@@ -190,6 +192,9 @@ public class BookingService {
             refund = paid.multiply(new BigDecimal(ratio)).setScale(2, RoundingMode.HALF_UP);
             if (refund.compareTo(BigDecimal.ZERO) > 0 && b.getPayMethod() != null && b.getPayMethod() == 2) {
                 walletService.refund(b.getMemberId(), refund, b.getId(), "取消订厢退款");
+            } else if (refund.compareTo(BigDecimal.ZERO) > 0 && b.getPayMethod() != null && b.getPayMethod() == 1) {
+                // 微信支付框架退款：对该订厢单已成功的支付单按规则退款（模拟模式同步成功）
+                paymentServiceProvider.getObject().refundForBiz("BOOKING", b.getId(), refund, "取消订厢退款");
             }
         }
         slotMapper.delete(new LambdaQueryWrapper<BookingSlot>().eq(BookingSlot::getBookingId, b.getId()));
@@ -198,6 +203,7 @@ public class BookingService {
         b.setCancelReason(reason == null ? "用户取消" : reason);
         b.setUpdatedAt(LocalDateTime.now());
         bookingMapper.updateById(b);
+        paymentServiceProvider.getObject().closePendingForBiz("BOOKING", b.getId());
         Booking enriched = enrichOne(b);
         notificationService.notifyMember(b.getMemberId(), "CANCEL", "订厢已取消",
                 "您预订的「" + enriched.getRoomName() + "」已取消" + (refund.compareTo(BigDecimal.ZERO) > 0 ? "，退款 ￥" + refund + " 已按规则处理" : "") + "。", null, "BOOKING", b.getId());
@@ -271,6 +277,8 @@ public class BookingService {
                 BigDecimal refund = diff.negate();
                 if (b.getPayMethod() != null && b.getPayMethod() == 2) {
                     walletService.refund(b.getMemberId(), refund, b.getId(), "改约退差");
+                } else if (b.getPayMethod() != null && b.getPayMethod() == 1) {
+                    paymentServiceProvider.getObject().refundForBiz("BOOKING", b.getId(), refund, "改约退差");
                 }
                 b.setRefundAmount((b.getRefundAmount() == null ? BigDecimal.ZERO : b.getRefundAmount()).add(refund));
                 b.setPaidAmount(newTotal);
@@ -287,6 +295,7 @@ public class BookingService {
         b.setTotalAmount(newTotal);
         b.setUpdatedAt(LocalDateTime.now());
         bookingMapper.updateById(b);
+        paymentServiceProvider.getObject().closePendingForBiz("BOOKING", b.getId());
         Booking enriched = enrichOne(b);
         java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
         logService.log(user, "RESCHEDULE", "BOOKING", b.getId(),

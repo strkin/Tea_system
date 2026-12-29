@@ -1,0 +1,72 @@
+<view class="login-page">
+  <!-- 品牌头图 -->
+  <view class="brand">
+    <view class="brand-mark"><text class="brand-char">茶</text></view>
+    <view class="brand-name">共享茶室</view>
+    <view class="brand-slogan">一间茶室 · 一段慢时光</view>
+    <view class="brand-tags">
+      <text class="brand-tag">在线订厢</text>
+      <text class="brand-tag">储值充值</text>
+      <text class="brand-tag">存茶管理</text>
+    </view>
+  </view>
+
+  <!-- 登录卡片 -->
+  <view class="login-card">
+    <view class="card-head">
+      <view class="card-title">{{panel === 'wx' ? '欢迎来到共享茶室' : panel === 'bind' ? '绑定手机号' : '手机号密码登录'}}</view>
+      <view class="mode-chip {{loginMock && payMock ? 'mode-mock' : 'mode-real'}}">{{modeChip}}</view>
+    </view>
+
+    <view wx:if="{{configError}}" class="config-error">
+      <text class="config-error-text">{{configError}}</text>
+      <button class="btn btn-ghost btn-sm retry-btn" bindtap="loadConfig">重试</button>
+    </view>
+
+    <!-- 微信一键登录 -->
+    <block wx:if="{{panel === 'wx'}}">
+      <view class="card-desc">{{loginMock ? '演示环境会为本设备分配稳定的游客身份，首次使用需绑定已注册的会员手机号。' : '使用微信身份快速登录，首次使用需绑定已注册的会员手机号。'}}</view>
+      <button class="btn btn-primary btn-wx" loading="{{logging}}" disabled="{{logging || !configReady}}" bindtap="onWxLogin">{{logging ? loadingText : '微信一键登录'}}</button>
+      <view class="or-line">
+        <view class="or-line-bar"></view>
+        <text class="or-line-text">其他登录方式</text>
+        <view class="or-line-bar"></view>
+      </view>
+      <button class="btn btn-plain btn-pwd" disabled="{{logging}}" bindtap="showPanel" data-panel="pwd">手机号密码登录</button>
+      <view class="login-tip">登录方式：{{loginMock ? '本地稳定设备码（模拟微信登录）' : '微信授权登录（wx.login）'}}；支付方式：{{payMock ? '模拟支付（演示环境）' : '微信支付（wx.requestPayment）'}}。</view>
+    </block>
+
+    <!-- 首次绑定手机号 -->
+    <block wx:elif="{{panel === 'bind'}}">
+      <view class="card-desc">{{bindTip}}</view>
+      <view class="form-item">
+        <view class="field-label">会员手机号</view>
+        <input class="input" type="number" maxlength="11" placeholder="请输入注册时使用的手机号" placeholder-class="ph" value="{{bindPhone}}" bindinput="onBindPhoneInput" />
+      </view>
+      <view class="form-item">
+        <view class="field-label">登录密码</view>
+        <input class="input" password="{{true}}" maxlength="32" placeholder="请输入会员登录密码" placeholder-class="ph" value="{{bindPassword}}" bindinput="onBindPasswordInput" bindconfirm="onBindSubmit" />
+      </view>
+      <button class="btn btn-primary" loading="{{logging}}" disabled="{{logging}}" bindtap="onBindSubmit">{{logging ? loadingText : '绑定并登录'}}</button>
+      <view class="switch-line"><text class="link" bindtap="showPanel" data-panel="wx">‹ 返回微信登录</text></view>
+      <view class="login-tip">手机号与密码需与门店会员账号一致；绑定成功后，下次可直接微信一键登录。</view>
+    </block>
+
+    <!-- 手机号密码登录（备用） -->
+    <block wx:else>
+      <view class="card-desc">使用注册手机号与密码登录，可作为微信登录的备用方式。</view>
+      <view class="form-item">
+        <view class="field-label">会员手机号</view>
+        <input class="input" type="number" maxlength="11" placeholder="请输入会员手机号" placeholder-class="ph" value="{{account}}" bindinput="onAccountInput" />
+      </view>
+      <view class="form-item">
+        <view class="field-label">登录密码</view>
+        <input class="input" password="{{true}}" maxlength="32" placeholder="请输入登录密码" placeholder-class="ph" value="{{password}}" bindinput="onPasswordInput" bindconfirm="onPwdSubmit" />
+      </view>
+      <button class="btn btn-primary" loading="{{logging}}" disabled="{{logging}}" bindtap="onPwdSubmit">{{logging ? loadingText : '登录'}}</button>
+      <view class="switch-line"><text class="link" bindtap="showPanel" data-panel="wx">‹ 返回微信登录</text></view>
+    </block>
+  </view>
+
+  <view class="login-foot">登录即表示同意门店会员服务与预订规则</view>
+</view>

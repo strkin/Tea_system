@@ -1,0 +1,96 @@
+<view class="index-page">
+  <!-- 顶部问候（与导航栏同色，自然衔接） -->
+  <view class="hero">
+    <view class="hero-top">
+      <view class="hello-wrap">
+        <view class="hello">你好，{{nickname}}</view>
+        <view class="hello-sub">{{phone}} · {{levelText}} · 会员 {{discountText}}</view>
+      </view>
+      <view class="brand-mini">
+        <text class="brand-mark-mini">茶</text>
+        <text>共享茶室</text>
+      </view>
+    </view>
+    <view class="credit-line">
+      <text class="tag {{creditClass}}">{{creditText}}</text>
+      <text class="credit-note">{{noShowText}}</text>
+    </view>
+  </view>
+
+  <view class="page-body overlap">
+    <!-- 加载失败 -->
+    <view wx:if="{{error}}" class="card error-box">
+      <view class="empty-ico">!</view>
+      <view class="error-text">{{error}}</view>
+      <button class="btn btn-primary btn-sm" bindtap="retryLoad">重新加载</button>
+    </view>
+
+    <!-- 骨架屏 -->
+    <view wx:elif="{{loading}}" class="card skeleton">
+      <view class="sk-row sk-w50"></view>
+      <view class="sk-balance">
+        <view class="sk-block"></view>
+        <view class="sk-block"></view>
+      </view>
+      <view class="sk-row sk-w80"></view>
+      <view class="sk-row sk-w30"></view>
+    </view>
+
+    <block wx:else>
+      <!-- 储值卡片 -->
+      <view class="card wallet-card">
+        <view class="wallet-head">
+          <view class="wallet-label">我的储值</view>
+          <view class="wallet-link" bindtap="goMine">充值有礼 ›</view>
+        </view>
+        <view class="balance-row">
+          <view class="bal-item">
+            <view class="bal-label">储值余额（元）</view>
+            <view class="bal-value"><text class="rmb">¥</text>{{principalText}}</view>
+          </view>
+          <view class="bal-item gift">
+            <view class="bal-label">赠送余额（元）</view>
+            <view class="bal-value"><text class="rmb">¥</text>{{giftText}}</view>
+            <view wx:if="{{giftExpireText}}" class="bal-expire">{{giftExpireText}}</view>
+          </view>
+        </view>
+        <view class="wallet-foot">
+          <button class="btn btn-primary btn-sm wallet-btn" bindtap="goMine">去充值</button>
+          <button class="btn btn-ghost btn-sm wallet-btn" bindtap="onEntryTap" data-key="tea">看我的存茶</button>
+        </view>
+      </view>
+
+      <!-- 快捷入口 -->
+      <view class="section-title entries-title">
+        <text class="title-main">快捷服务</text>
+        <text class="section-sub">会员折扣已自动计入报价</text>
+      </view>
+      <view class="entry-grid">
+        <view
+          wx:for="{{entries}}"
+          wx:key="key"
+          class="entry-card {{item.wide ? 'entry-wide' : ''}}"
+          hover-class="entry-hover"
+          bindtap="onEntryTap"
+          data-key="{{item.key}}"
+        >
+          <view class="entry-ico {{item.cls}}">{{item.icon}}</view>
+          <view class="entry-main">
+            <view class="entry-title">{{item.title}}</view>
+            <view class="entry-desc">{{item.desc}}</view>
+          </view>
+          <view wx:if="{{item.key === 'messages' && unread > 0}}" class="badge entry-badge">{{unread > 99 ? '99+' : unread}}</view>
+          <view wx:else class="entry-arrow">›</view>
+        </view>
+      </view>
+
+      <!-- 小贴士 -->
+      <view class="tip-banner">
+        <view class="tip-title">预订小贴士</view>
+        <view class="tip-line">· 时段以 30 分钟为单位，到店核销后才开始计时。</view>
+        <view class="tip-line">· 报价同时给出分时价与包段价，更省的一种默认选中，可手动切换。</view>
+        <view class="tip-line">· 开场前取消按距离开场时间分档退款，具体以门店规则为准。</view>
+      </view>
+    </block>
+  </view>
+</view>

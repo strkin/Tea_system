@@ -1,6 +1,6 @@
 # 共享茶室包厢计时收费系统
 
-基于 Spring Boot 3 + MyBatis-Plus + MySQL 8 + Redis + Vue 3 + Element Plus + ECharts 的前后端分离项目，按《共享茶室包厢计时收费系统 需求文档》实现，覆盖“订厢 → 核销 → 计时计费 → 续时/换厢 → 结算 → 储值/优惠券/存茶 → 通知 → 统计”的完整业务闭环。
+基于 Spring Boot 3 + MyBatis-Plus + MySQL 8 + Redis + Vue 3 + Element Plus + ECharts 的前后端分离项目，并配套**原生微信小程序**与**微信支付 APIv3 支付框架**，按《共享茶室包厢计时收费系统 需求文档》实现，覆盖“订厢 → 核销 → 计时计费 → 续时/换厢 → 结算 → 储值/优惠券/存茶 → 通知 → 统计”的完整业务闭环。
 
 ## 目录结构
 
@@ -9,17 +9,20 @@ tea-room-system/
 ├── backend/                             # Spring Boot 后端
 │   ├── src/main/java/com/tearoom/
 │   │   ├── common/                      # 统一返回、异常、鉴权拦截器、时间工具、Jackson 配置
-│   │   ├── entity/ mapper/              # 21 张业务表对应的实体与 Mapper
-│   │   ├── service/                     # 计费、订厢、计时/续时/换厢/结算、储值、优惠券、存茶、统计、Redis占位锁、通知与定时任务、操作日志
+│   │   ├── config/                      # WechatProperties（微信登录/支付配置，全部读取环境变量）
+│   │   ├── entity/ mapper/              # 24 张业务表对应的实体与 Mapper
+│   │   ├── service/                     # 计费、订厢、结算、储值、存茶、统计、通知、操作日志、微信支付 v3（WechatPayClient/PaymentService/WechatAuthService）
 │   │   └── controller/                  # REST 接口
 │   ├── src/main/resources/
 │   │   ├── schema.sql / data.sql        # 建表脚本与演示数据（启动时自动执行，幂等）
 │   │   ├── static/                      # 前端打包产物（由 frontend 构建生成）
 │   │   └── application.yml              # 数据库、Redis 配置（支持环境变量覆盖）
-│   └── src/test/.../BillingServiceTest  # 计费引擎单元测试（4 条，全部通过）
+│   └── src/test/.../BillingServiceTest、WechatPayClientTest  # 计费引擎 4 条 + 微信支付签名 2 条单元测试
 ├── frontend/                            # Vue 3 + Vite 源码
 │   └── src/views/{Login,Admin,Customer,Messages}.vue + components/{BillDialog,NotificationBell,DateTimeRange,DateTimeField,BookingStepper}.vue
+├── miniprogram/                         # 原生微信小程序（无需 npm 构建）：登录绑定、双价订厢、支付、订单、消息、存茶、充值
 ├── scripts/concurrency_test.py          # 并发订厢验证脚本（50 线程同时抢同一时段，验证只成功 1 单）
+├── docs/微信小程序与支付接入说明.md       # 微信小程序导入、微信支付配置、接口与联调步骤
 ├── docs/reference/                      # 调研工具清单、可参考论文清单
 └── tools/redis/                         # 本地 Redis for Windows（不入库，见 .gitignore）
 ```
@@ -44,6 +47,7 @@ java -jar target/tea-room-backend-1.0.0.jar
 ```
 
 4. 浏览器访问 <http://localhost:8080>。
+5. **微信小程序**：用微信开发者工具导入 `miniprogram/` 目录，默认后端地址 `http://localhost:8080`（详见 `docs/微信小程序与支付接入说明.md`）。本地未配置微信商户参数时自动使用**模拟模式**（模拟微信登录 + 模拟支付）；配置 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`、`WECHAT_MCH_ID`、`WECHAT_API_V3_KEY`、`WECHAT_MCH_SERIAL_NO`、`WECHAT_PRIVATE_KEY_PATH`、`WECHAT_PLATFORM_CERT_PATH`、`WECHAT_PAY_NOTIFY_URL` 后自动切换为真实微信登录与微信支付 v3（生产环境请同时设置 `WECHAT_PAY_MOCK=false`）。
 
 ### 演示账号（密码均为 `123456`）
 
@@ -84,6 +88,7 @@ npm run build
 | 存茶台账 | 寄存登记、自动罐号、剩余量自动扣减、按克取用（超量拦截）、取用流水、临期 / 过期提醒；**顾客可自助寄存茶叶**（在线填写茶名、品类、重量、寄存日期、保质期，提交后自动分配罐号并生成到期日与消息通知）；**续存、取回、报损、盘点**（盘点按账面与实盘差异生成调整流水，剩余量恒等于入库减累计取用/调整） |
 | 消息通知与会话中心 | 站内消息：订厢成功、支付成功、取消退款、**改约成功**、开台、续时、换厢、结算完成、**爽约提醒**、**待支付超时自动取消**、**预订功能受限**、充值到账、储值余额不足、存茶登记、存茶临期/过期；定时任务：**待支付超时自动取消**、开场前 30 分钟提醒、释放前 15 分钟提醒（顾客+店员）、超时自动标记并提醒、存茶临期提醒、**迟到爽约自动处理与信用限制**；消息按业务对象聚合为**会话**（同一订厢单的订厢→支付→开台→续时→结算消息归为一个会话，存茶按罐、账户按会员），顶栏“消息”进入消息中心：桌面端左列表右详情、移动端列表→会话详情页（按日分隔的对话气泡、打开即已读、按会话类型提供“查看我的订厢单 / 查看我的存茶 / 去充值 / 前往运营台处理”等跳转）；运营台可“立即检查提醒” |
 | 客服会话（顾客 ↔ 客服 / 员工 ↔ 员工） | 顾客端顶栏提供“联系客服”，消息中心空状态也有入口：进入自己专属的客服会话，可直接发文字消息，客服回复会出现在同一对话中（气泡区分“我”与“客服 · 姓名（电话）”），未读计入消息铃铛角标；**客服（`CUSTOMER_SERVICE`）**与店长/店员均可在消息中心“客服会话”中查看并回复顾客会话（显示顾客昵称与手机号、未读红点）；员工可点“＋ 发起会话”选择**顾客**（主动联系，进入该顾客的客服会话）或**店员**（同事会话，仅双方可见）；发送支持 Enter 发送 / Shift+Enter 换行，打开会话即已读，对话 4 秒、会话列表 5 秒自动刷新；越权访问他人会话返回 403。**所有客服姓名后统一显示联系电话**：顾客端与员工端消息气泡、员工“发起会话”通讯录、同事会话标题、员工管理列表均显示为 `客服姓名（手机号）`；新增客服时手机号为必填项 |
+| 微信小程序与支付 | **原生微信小程序**（`miniprogram/`）：微信一键登录 + 首次绑定手机号密码、会员概览与未读角标、日期/时间独立选择订厢、分时/包段双价（更省默认选中）、统一支付、订单列表/取消、客服会话与通知、储值充值、我的存茶。**真实支付框架**：微信支付 APIv3（JSAPI 小程序 / NATIVE 扫码），统一支付单 `t_payment_order` 与退款单 `t_payment_refund`；商户 RSA 签名下单/查单/关单/退款、平台证书回调验签 + AES-256-GCM 解密、金额校验与幂等履约（订厢支付/储值充值）；取消订厢、改约退差自动发起退款并关闭待支付单。未配置商户参数时默认使用流程一致的模拟模式（`mock-pay`），便于本地演示；配置方法见 `docs/微信小程序与支付接入说明.md` |
 | 操作日志 | 包厢与价格规则变更、充值、发券、改约、取消、人工减免、结算、存茶续存/取回/报损/盘点等写入 `t_operation_log`；店长可在统计报表页查看最近 30 条、接口 `GET /api/logs` |
 | 营业统计 | 营收、订单数、客单价、储值消耗、复购率、每日营收、包厢利用率、分时段热度，ECharts 图表 |
 | 运营规则与会员信用 | 新增 `t_sys_config`，9 项规则可在“包厢与价格 → 运营规则”由店长修改并立即生效：待支付超时分钟数、全额/半额退款提前小时数、半额档退款比例、开场前提醒分钟、释放前提醒分钟、迟到保留分钟、爽约限制次数（0 为不限）、限制预订天数；会员累计爽约达到限制次数后自动禁止预订 N 天（`t_member.no_show_count`、`blacklist_until`），店长可“解除限制”并清零爽约次数；规则修改、自动取消、自动爽约与解除限制均写入操作日志 |
@@ -101,7 +106,7 @@ python scripts/concurrency_test.py --threads 50
 
 ## 仍未完成或简化处理的部分
 
-- **真实在线支付**：在线支付为模拟支付成功，不接微信/支付宝真实通道；退款在储值支付时退回储值账户，在线支付时仅记录退款金额（演示环境无真实资金流）。
+- **支付**：小程序已接入微信支付 APIv3 真实支付框架（JSAPI/NATIVE、回调验签解密、退款、幂等履约），但仓库不包含真实 AppID/商户号/私钥/平台证书与公网 HTTPS 回调域名，真实微信网络交互需自行配置后联调；回调使用固定平台证书文件验签（未做证书自动轮换），退款以同步接口返回为准（未接退款异步通知）；网页端旧 `POST /api/bookings/{id}/pay` 在线支付与旧 `/api/members/me/recharge` 仍为原有演示模拟逻辑，网页端储值余额支付不受影响。
 - **即时通讯**：文字消息采用 1~5 秒轮询刷新，未引入 WebSocket 长连接；不支持语音/视频通话；图片、文件、快捷话术等富媒体消息未支持。
 - **短信 / 公众号通知**：通知渠道目前仅站内消息（`t_notification` 表），短信、微信模板消息未接入；消息生成与渠道无关，后续可在 `NotificationService` 中按渠道分发。
 - **多门店 / 加盟管控**：系统面向单店与小型连锁，未做多门店数据隔离与总部管控。
@@ -110,7 +115,7 @@ python scripts/concurrency_test.py --threads 50
 
 ## 关键接口（节选）
 
-- `POST /api/auth/login` 登录
+- `POST /api/auth/login` 员工账号 / 会员手机号密码登录；`POST /api/auth/wx-login` 微信小程序登录与首次手机号绑定（`{code, phone?, password?}`，未绑定返回 `needBind:true`）
 - `GET /api/rooms`、`POST/PUT /api/rooms`、`GET /api/rooms/{id}/price`、`POST /api/rooms/{id}/rules`、`PUT /api/rooms/{id}/package` 包厢与价格
 - `GET /api/bookings/available`、`POST /api/bookings/quote`、`POST /api/bookings`、`POST /api/bookings/{id}/pay`、`POST /api/bookings/{id}/reschedule`、`POST /api/bookings/{id}/cancel`
 - `POST /api/sessions/checkin`、`GET /api/sessions/active`、`POST /api/sessions/{id}/leave`、`POST /api/sessions/{id}/return`、`GET /api/sessions/{id}/extend-info`、`POST /api/sessions/{id}/extend`、`POST /api/sessions/{id}/change-room`、`POST /api/sessions/{id}/checkout`（可带 `couponId`、`manualDiscount`、`adjustReason`）
@@ -118,6 +123,7 @@ python scripts/concurrency_test.py --threads 50
 - `GET /api/coupons?memberId=`、`GET /api/coupons/me`、`POST /api/coupons`
 - `GET/POST /api/tea`（POST 员工可为任意会员登记，顾客自助寄存仅能为本人）、`POST /api/tea/{id}/consume`、`GET /api/tea/{id}/usages`、`GET /api/tea/reminders`、`POST /api/tea/{id}/renew`、`POST /api/tea/{id}/take-back`、`POST /api/tea/{id}/loss`、`POST /api/tea/{id}/inventory`
 - `POST /api/members/{id}/recharge`（员工充值）、`GET /api/members/recharge-packages`（充值档位）、`POST /api/members/me/recharge`（顾客自助充值）、`POST /api/members/{id}/reset-credit`（店长解除预订限制并清零爽约次数）、`GET /api/members/me`
+- `GET /api/pay/config`（公开：支付/登录模式，MOCK 或 WECHAT）、`POST /api/pay/orders`（统一支付下单：`{bizType:"BOOKING",bizId,channel:"JSAPI"}` 或 `{bizType:"RECHARGE",amount,channel:"JSAPI"}`）、`GET /api/pay/orders/{payNo}`（查单，真实模式主动向微信补单）、`POST /api/pay/orders/{payNo}/mock-pay`（仅模拟模式）、`POST /api/pay/orders/{payNo}/refund`（仅店长：退款 `{amount?,reason?}`）、`POST /api/pay/notify/wechat`（微信支付回调，验签 + AES-256-GCM 解密，白名单免 token）
 - `GET/PUT /api/config`（运营规则列表 / 修改，仅店长可改）
 - `GET /api/stats/overview?from=&to=`、`GET /api/logs?limit=30`（店长）
 - `GET /api/notifications/conversations`（会话列表）、`GET /api/notifications/conversation?bizType=&bizId=`（会话详情，打开即标已读）、`GET /api/notifications`、`GET /api/notifications/unread-count`（系统通知未读 + 客服会话未读）、`POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`、`POST /api/notifications/run-tasks`（员工触发一轮检查，返回待支付超时取消/开场提醒/释放提醒/超时/存茶临期/爽约数量）
@@ -126,9 +132,10 @@ python scripts/concurrency_test.py --threads 50
 
 ## 数据库表
 
-共 21 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`、`t_coupon`、`t_sys_config`、`t_chat_conversation`、`t_chat_message`、`t_chat_read`（后三张为客服会话：会话、消息、已读游标；`t_chat_conversation.member_id` 唯一键保证每位会员一条客服会话，`staff_low_id + staff_high_id` 唯一键保证两位员工之间只有一条同事会话；`t_staff.role` 新增 `CUSTOMER_SERVICE` 客服类别，`data.sql` 以 `INSERT IGNORE` 追加演示客服账号 `kefu`；启动时 `schema.sql` 自动建表，旧库无需手工迁移；语音通话功能已移除，原 `t_chat_call`、`t_chat_signal` 两张表不再创建，旧库可执行 `DROP TABLE IF EXISTS t_chat_signal, t_chat_call;` 清理）。字段与需求文档 7.1 节的数据表设计一致，其中：`t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount`；`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount`；`t_bill` 补充了 `adjust_reason`、`adjust_by`；`t_notification` 补充了 `biz_type`、`biz_id`（会话归属对象，用于消息按订厢单/存茶罐/账户聚合，旧库需执行 `ALTER TABLE t_notification ADD COLUMN biz_type VARCHAR(20) NULL, ADD COLUMN biz_id BIGINT NULL, ADD KEY idx_notify_biz (biz_type, biz_id);`）；`t_member` 补充了 `no_show_count`、`blacklist_until`（旧库需执行 `ALTER TABLE t_member ADD COLUMN no_show_count INT NOT NULL DEFAULT 0, ADD COLUMN blacklist_until DATETIME NULL;`）；`t_sys_config` 为运营规则配置表，启动时自动建表并写入默认值（`INSERT IGNORE`，不会覆盖已修改的值）。
+共 24 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`、`t_coupon`、`t_sys_config`、`t_chat_conversation`、`t_chat_message`、`t_chat_read`、`t_member_openid`、`t_payment_order`、`t_payment_refund`（`t_chat_*` 三张为客服会话：会话、消息、已读游标；`t_member_openid` 为会员微信小程序 openid 绑定表（openid 与 member_id 均唯一）；`t_payment_order` 为统一支付订单（支付单号唯一，记录业务类型/金额/渠道/状态/微信交易号/已付金额）；`t_payment_refund` 为支付退款记录（退款单号唯一，记录退款金额/状态/微信退款单号）；`t_chat_conversation.member_id` 唯一键保证每位会员一条客服会话，`staff_low_id + staff_high_id` 唯一键保证两位员工之间只有一条同事会话；`t_staff.role` 新增 `CUSTOMER_SERVICE` 客服类别，`data.sql` 以 `INSERT IGNORE` 追加演示客服账号 `kefu`；启动时 `schema.sql` 自动建表，旧库无需手工迁移；语音通话功能已移除，原 `t_chat_call`、`t_chat_signal` 两张表不再创建，旧库可执行 `DROP TABLE IF EXISTS t_chat_signal, t_chat_call;` 清理）。字段与需求文档 7.1 节的数据表设计一致，其中：`t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount`；`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount`；`t_bill` 补充了 `adjust_reason`、`adjust_by`；`t_notification` 补充了 `biz_type`、`biz_id`（会话归属对象，用于消息按订厢单/存茶罐/账户聚合，旧库需执行 `ALTER TABLE t_notification ADD COLUMN biz_type VARCHAR(20) NULL, ADD COLUMN biz_id BIGINT NULL, ADD KEY idx_notify_biz (biz_type, biz_id);`）；`t_member` 补充了 `no_show_count`、`blacklist_until`（旧库需执行 `ALTER TABLE t_member ADD COLUMN no_show_count INT NOT NULL DEFAULT 0, ADD COLUMN blacklist_until DATETIME NULL;`）；`t_sys_config` 为运营规则配置表，启动时自动建表并写入默认值（`INSERT IGNORE`，不会覆盖已修改的值）。
 
 ## 参考文档
 
+- `docs/微信小程序与支付接入说明.md`：微信小程序导入与登录绑定流程、微信支付 APIv3 配置（环境变量/证书/回调）、支付与退款接口、本地模拟联调步骤、已知限制
 - `docs/reference/参考-调研分析工具清单.md`：文献检索入口清单与用法
 - `docs/reference/参考-可供参考的论文清单.md`：检索整理的可参考论文（R1–R24 + 待核对线索），本轮的“运营规则可配置、待支付超时自动释放、爽约信用限制、并发测试”即对应其中 R7/R8/R9/R20 等条目

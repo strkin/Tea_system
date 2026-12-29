@@ -1,0 +1,417 @@
+/* 我的 / 充值中心 */
+.mine-page {
+  min-height: 100vh;
+  background: linear-gradient(180deg, #e9f3f1 0%, #eef4f3 360rpx, #eef4f3 100%);
+  padding-bottom: 56rpx;
+}
+
+/* ---------- 会员卡 ---------- */
+.member-card {
+  background: linear-gradient(150deg, #ffffff 0%, #f2faf8 100%);
+  box-shadow: 0 12rpx 32rpx rgba(8, 50, 46, 0.12);
+  padding: 30rpx 28rpx 24rpx;
+}
+.member-top {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+.member-avatar {
+  flex: none;
+  width: 92rpx;
+  height: 92rpx;
+  border-radius: 30rpx;
+  background: linear-gradient(145deg, #237a70 0%, #14524c 100%);
+  color: #ffffff;
+  font-size: 40rpx;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10rpx 22rpx rgba(20, 82, 76, 0.22);
+  font-family: "STKaiti", "KaiTi", "Songti SC", serif;
+}
+.member-main {
+  flex: 1;
+  min-width: 0;
+}
+.member-name {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #123f3a;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.member-sub {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #6b7a77;
+  line-height: 1.5;
+}
+.balance-row {
+  display: flex;
+  gap: 18rpx;
+  margin-top: 26rpx;
+}
+.bal-item {
+  flex: 1;
+  min-width: 0;
+  background: #f1f9f7;
+  border: 1rpx solid #dcece9;
+  border-radius: 22rpx;
+  padding: 20rpx 22rpx;
+}
+.bal-item.gift {
+  background: #fdf7ec;
+  border-color: #f1e2c6;
+}
+.bal-label {
+  font-size: 22rpx;
+  color: #6b7a77;
+}
+.bal-value {
+  margin-top: 6rpx;
+  font-size: 42rpx;
+  font-weight: 800;
+  color: #14524c;
+  letter-spacing: 1rpx;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.bal-item.gift .bal-value {
+  color: #b27a19;
+}
+.bal-value .rmb {
+  font-size: 26rpx;
+  margin-right: 4rpx;
+}
+.bal-expire {
+  margin-top: 6rpx;
+  font-size: 20rpx;
+  color: #a08a66;
+  line-height: 1.4;
+}
+.member-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14rpx;
+  margin-top: 20rpx;
+  font-size: 22rpx;
+  color: #8a9a97;
+  line-height: 1.6;
+}
+.limit-text {
+  color: #c74a4a;
+  font-weight: 600;
+}
+
+/* ---------- 充值档位 ---------- */
+.recharge-card {
+  padding: 30rpx 26rpx 26rpx;
+}
+.pkg-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.pkg-card {
+  position: relative;
+  width: calc(50% - 10rpx);
+  margin-bottom: 26rpx;
+  padding: 52rpx 16rpx 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #fbfdfd;
+  border: 2rpx solid #dcebe8;
+  border-radius: 24rpx;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.pkg-hover {
+  background: #f4faf9;
+}
+.pkg-card.active {
+  border-color: #14524c;
+  background: linear-gradient(165deg, #f0faf8 0%, #ffffff 100%);
+  box-shadow: 0 8rpx 24rpx rgba(20, 82, 76, 0.14);
+}
+.pkg-tag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 4rpx 18rpx;
+  background: linear-gradient(135deg, #e2a44d 0%, #b27a19 100%);
+  color: #ffffff;
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.5;
+  border-radius: 0 20rpx 0 20rpx;
+  letter-spacing: 1rpx;
+}
+.pkg-check {
+  position: absolute;
+  top: 14rpx;
+  left: 14rpx;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 50%;
+  background: #14524c;
+  color: #ffffff;
+  font-size: 22rpx;
+  font-weight: 700;
+  line-height: 34rpx;
+  text-align: center;
+}
+.pkg-amount {
+  font-size: 50rpx;
+  font-weight: 800;
+  color: #14524c;
+  line-height: 1.15;
+  letter-spacing: 0.5rpx;
+  white-space: nowrap;
+}
+.pkg-rmb {
+  font-size: 28rpx;
+  font-weight: 700;
+  margin-right: 2rpx;
+}
+.pkg-gift {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #b07d2b;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* 自定义金额 */
+.custom-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 4rpx;
+  padding: 14rpx 22rpx;
+  background: #f5faf9;
+  border: 2rpx solid #dcebe8;
+  border-radius: 22rpx;
+}
+.custom-box.active {
+  border-color: #14524c;
+  background: #f2faf8;
+}
+.custom-label {
+  flex: none;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #4a5f5b;
+}
+.custom-input-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.custom-rmb {
+  flex: none;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #14524c;
+  margin-right: 8rpx;
+}
+.custom-input {
+  flex: 1;
+  min-width: 0;
+  height: 68rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #14524c;
+  text-align: right;
+}
+
+/* 应付与按钮 */
+.recharge-sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 22rpx;
+  padding: 20rpx 22rpx;
+  background: #f6fbfa;
+  border: 1rpx dashed #cfe2de;
+  border-radius: 22rpx;
+}
+.sum-left {
+  flex: 1;
+  min-width: 0;
+}
+.sum-label {
+  display: block;
+  font-size: 22rpx;
+  color: #6b7a77;
+}
+.sum-money {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 40rpx;
+  font-weight: 800;
+  color: #14524c;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.recharge-btn {
+  flex: none;
+  min-width: 250rpx;
+  height: 78rpx;
+  padding: 0 28rpx;
+  font-size: 28rpx;
+  border-radius: 39rpx;
+}
+.recharge-note {
+  margin-top: 18rpx;
+  font-size: 22rpx;
+  color: #8a9a97;
+  line-height: 1.7;
+}
+
+/* ---------- 余额流水 ---------- */
+.txn-card {
+  padding: 30rpx 26rpx 14rpx;
+}
+.txn-hint {
+  padding: 30rpx 8rpx;
+  text-align: center;
+  font-size: 25rpx;
+  color: #8a9a97;
+  line-height: 1.7;
+}
+.txn-retry {
+  margin-left: 12rpx;
+}
+.txn-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 22rpx 4rpx;
+  border-top: 1rpx dashed #e3eeec;
+}
+.txn-left {
+  flex: 1;
+  min-width: 0;
+}
+.txn-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.txn-type {
+  flex: none;
+  font-size: 22rpx;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 2rpx 14rpx;
+  border-radius: 12rpx;
+  background: #eef1f1;
+  color: #6f817d;
+}
+.txn-type.txn-in {
+  background: #e7f5f1;
+  color: #1c7a68;
+}
+.txn-type.txn-gift {
+  background: #fbf1de;
+  color: #9c6a12;
+}
+.txn-type.txn-out {
+  background: #fff3e0;
+  color: #b26a00;
+}
+.txn-type.txn-refund {
+  background: #e9f2fb;
+  color: #2f6ea8;
+}
+.txn-remark {
+  flex: 1;
+  min-width: 0;
+  font-size: 26rpx;
+  color: #2f4642;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.txn-time {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #93a19e;
+}
+.txn-after {
+  margin-top: 4rpx;
+  font-size: 21rpx;
+  color: #9aa8a5;
+}
+.txn-right {
+  flex: none;
+  text-align: right;
+  padding-top: 2rpx;
+}
+.txn-amount {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #1c7a68;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.txn-amount.txn-out {
+  color: #b26a00;
+}
+.txn-amount.txn-gift {
+  color: #9c6a12;
+}
+.txn-amount.txn-refund {
+  color: #2f6ea8;
+}
+.txn-gift {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #b07d2b;
+  white-space: nowrap;
+}
+
+/* ---------- 退出 ---------- */
+.logout-btn {
+  width: 100%;
+  margin-top: 36rpx;
+  height: 88rpx;
+  background: #ffffff;
+  color: #c74a4a;
+  border: 1rpx solid #f0d2d0;
+  font-weight: 600;
+  box-shadow: 0 6rpx 18rpx rgba(199, 74, 74, 0.06);
+}
+.mine-foot {
+  margin-top: 26rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: #9aa8a5;
+  letter-spacing: 1rpx;
+}
+
+/* 小屏适配 */
+@media (max-width: 360px) {
+  .bal-value {
+    font-size: 36rpx;
+  }
+  .pkg-amount {
+    font-size: 44rpx;
+  }
+  .recharge-btn {
+    min-width: 220rpx;
+    font-size: 26rpx;
+  }
+}

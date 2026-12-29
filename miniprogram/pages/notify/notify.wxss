@@ -1,0 +1,149 @@
+/* 系统通知会话详情 */
+.notify-page {
+  min-height: 100vh;
+  background: linear-gradient(180deg, #eaf4f2 0%, #eef4f3 320rpx, #eef4f3 100%);
+  padding-bottom: 64rpx;
+}
+
+/* 会话头部 */
+.notify-head {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  background: linear-gradient(150deg, #14524c 0%, #0f423d 62%, #1b6159 100%);
+  border-radius: 30rpx;
+  padding: 30rpx 28rpx;
+  color: #ffffff;
+  box-shadow: 0 14rpx 34rpx rgba(8, 50, 46, 0.2);
+  margin-bottom: 32rpx;
+}
+.notify-avatar {
+  flex: none;
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 30rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 40rpx;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.18) !important;
+  border: 1rpx solid rgba(255, 255, 255, 0.3);
+}
+.notify-head-main {
+  flex: 1;
+  min-width: 0;
+}
+.notify-title {
+  font-size: 34rpx;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.5rpx;
+  word-break: break-all;
+}
+.notify-sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.8);
+  line-height: 1.5;
+}
+.notify-count {
+  margin-top: 12rpx;
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* 时间线 */
+.timeline {
+  padding: 0 2rpx;
+}
+.day-sep {
+  display: flex;
+  justify-content: center;
+  margin: 10rpx 0 24rpx;
+}
+.day-sep-text {
+  font-size: 22rpx;
+  color: #7f908c;
+  background: rgba(20, 82, 76, 0.07);
+  border-radius: 20rpx;
+  padding: 4rpx 20rpx;
+  line-height: 1.6;
+}
+.notify-item {
+  display: flex;
+  align-items: stretch;
+  gap: 16rpx;
+  margin-bottom: 26rpx;
+}
+.timeline-rail {
+  flex: none;
+  width: 28rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 34rpx;
+}
+.timeline-dot {
+  flex: none;
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: 50%;
+  background: #14524c;
+  border: 4rpx solid #cfe6e1;
+  box-sizing: content-box;
+}
+.timeline-line {
+  flex: 1;
+  width: 3rpx;
+  background: linear-gradient(180deg, #cfe6e1 0%, rgba(207, 230, 225, 0) 100%);
+  margin-top: 8rpx;
+  min-height: 40rpx;
+}
+.notify-card {
+  flex: 1;
+  min-width: 0;
+  background: #ffffff;
+  border: 1rpx solid #e3efed;
+  border-radius: 8rpx 26rpx 26rpx 26rpx;
+  padding: 24rpx 26rpx 26rpx;
+  box-shadow: 0 6rpx 20rpx rgba(20, 82, 76, 0.06);
+}
+.notify-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 12rpx;
+}
+.notify-item-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 29rpx;
+  font-weight: 700;
+  color: #14524c;
+  line-height: 1.45;
+  word-break: break-all;
+}
+.notify-item-time {
+  flex: none;
+  font-size: 22rpx;
+  color: #9aa8a5;
+}
+.notify-item-content {
+  font-size: 27rpx;
+  color: #36494a;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* 底部业务入口 */
+.notify-action {
+  margin-top: 36rpx;
+  padding: 0 8rpx;
+}
+.notify-action-btn {
+  width: 100%;
+}

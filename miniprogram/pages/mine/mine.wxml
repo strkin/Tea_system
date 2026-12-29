@@ -1,0 +1,136 @@
+<view class="page mine-page">
+  <view class="page-body">
+    <!-- 会员信息 -->
+    <view wx:if="{{memberError}}" class="card error-box">
+      <view class="empty-ico">!</view>
+      <view class="error-text">{{memberError}}</view>
+      <button class="btn btn-ghost btn-sm" bindtap="retryMember">重新加载</button>
+    </view>
+
+    <view wx:elif="{{!memberReady}}" class="card loading-box">正在加载会员信息…</view>
+
+    <view wx:else class="card member-card">
+      <view class="member-top">
+        <view class="member-avatar">茶</view>
+        <view class="member-main">
+          <view class="member-name">{{nickname}}</view>
+          <view class="member-sub">{{phone}} · {{levelText}} · 会员 {{discountText}}</view>
+        </view>
+        <text class="tag {{creditClass}}">{{creditText}}</text>
+      </view>
+      <view class="balance-row">
+        <view class="bal-item">
+          <view class="bal-label">储值余额（元）</view>
+          <view class="bal-value"><text class="rmb">¥</text>{{principalText}}</view>
+        </view>
+        <view class="bal-item gift">
+          <view class="bal-label">赠送余额（元）</view>
+          <view class="bal-value"><text class="rmb">¥</text>{{giftText}}</view>
+          <view wx:if="{{giftExpireText}}" class="bal-expire">{{giftExpireText}}</view>
+        </view>
+      </view>
+      <view class="member-foot">
+        <text>{{noShowText}}</text>
+        <text wx:if="{{creditLimited}}" class="limit-text">请联系门店解除限制</text>
+      </view>
+    </view>
+
+    <!-- 储值充值 -->
+    <view class="card recharge-card mt24">
+      <view class="section-title">
+        <text class="title-main">储值充值</text>
+        <text class="section-sub">充值赠送，余额可用于订厢与店内消费</text>
+      </view>
+
+      <view class="pkg-grid">
+        <view
+          wx:for="{{packages}}"
+          wx:key="index"
+          class="pkg-card {{selectedIndex === item.index ? 'active' : ''}}"
+          hover-class="pkg-hover"
+          bindtap="onSelectPackage"
+          data-index="{{item.index}}"
+        >
+          <view wx:if="{{selectedIndex === item.index}}" class="pkg-check">✓</view>
+          <view wx:if="{{item.tag}}" class="pkg-tag">{{item.tag}}</view>
+          <view class="pkg-amount"><text class="pkg-rmb">¥</text>{{item.amountText}}</view>
+          <view class="pkg-gift">{{item.hasGift ? '赠 ¥' + item.giftText : '无赠送'}}</view>
+        </view>
+      </view>
+
+      <view class="custom-box {{selectedIndex === -1 && customInput ? 'active' : ''}}">
+        <view class="custom-label">自定义金额</view>
+        <view class="custom-input-wrap">
+          <text class="custom-rmb">¥</text>
+          <input
+            class="custom-input"
+            type="digit"
+            maxlength="8"
+            placeholder="1~20000，最多两位小数"
+            placeholder-class="ph"
+            value="{{customInput}}"
+            disabled="{{paying}}"
+            confirm-type="done"
+            bindinput="onCustomInput"
+            bindconfirm="onRecharge"
+          />
+        </view>
+      </view>
+      <view wx:if="{{amountError}}" class="form-error">{{amountError}}</view>
+
+      <view class="recharge-sum">
+        <view class="sum-left">
+          <text class="sum-label">应付金额</text>
+          <text class="sum-money">¥{{payableText}}</text>
+        </view>
+        <button
+          class="btn btn-primary recharge-btn"
+          loading="{{paying}}"
+          disabled="{{paying || !canPay}}"
+          bindtap="onRecharge"
+        >{{paying ? '支付处理中…' : payBtnText}}</button>
+      </view>
+      <view class="recharge-note">支付成功后余额自动到账；赠送金额按所选档位由服务端发放，以实际到账为准。自定义金额不参与固定档位赠送。</view>
+    </view>
+
+    <!-- 余额流水 -->
+    <view class="card txn-card mt24">
+      <view class="section-title">
+        <text class="title-main">余额流水</text>
+        <text wx:if="{{txns.length}}" class="section-sub">最近 {{txns.length}} 条</text>
+      </view>
+
+      <view wx:if="{{txnLoading}}" class="txn-hint">正在加载流水…</view>
+
+      <view wx:elif="{{txnError}}" class="txn-hint">
+        <text>{{txnError}}</text>
+        <text class="link txn-retry" bindtap="retryTxns">重试</text>
+      </view>
+
+      <view wx:elif="{{!txns.length}}" class="empty small">
+        <view class="empty-ico sm">水</view>
+        <view>暂无余额流水</view>
+      </view>
+
+      <view wx:else>
+        <view wx:for="{{txns}}" wx:key="id" class="txn-item">
+          <view class="txn-left">
+            <view class="txn-title-line">
+              <text class="txn-type {{item.typeClass}}">{{item.typeName}}</text>
+              <text class="txn-remark">{{item.remark}}</text>
+            </view>
+            <view class="txn-time">{{item.timeText}}</view>
+            <view class="txn-after">{{item.afterText}}</view>
+          </view>
+          <view class="txn-right">
+            <view wx:if="{{item.hasPrincipal}}" class="txn-amount {{item.typeClass}}">{{item.principalText}}</view>
+            <view wx:if="{{item.hasGift}}" class="txn-gift">{{item.giftText}}</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <button class="btn btn-danger logout-btn" bindtap="onLogout">退出登录</button>
+    <view class="mine-foot">共享茶室 · 会员客户端</view>
+  </view>
+</view>

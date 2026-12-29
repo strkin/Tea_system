@@ -1,0 +1,277 @@
+/* 我的存茶 */
+.tea-page {
+  min-height: 100vh;
+  background: #eef4f3;
+  padding-bottom: 56rpx;
+}
+
+/* ---------- 顶部概览 ---------- */
+.tea-hero {
+  background: linear-gradient(155deg, #14524c 0%, #0f423d 58%, #1b6159 100%);
+  color: #ffffff;
+  padding: 36rpx 32rpx 40rpx;
+  border-radius: 0 0 40rpx 40rpx;
+  box-shadow: 0 12rpx 30rpx rgba(8, 50, 46, 0.18);
+}
+.tea-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+.tea-hero-main {
+  flex: 1;
+  min-width: 0;
+}
+.tea-hero-title {
+  font-size: 42rpx;
+  font-weight: 800;
+  letter-spacing: 2rpx;
+  line-height: 1.3;
+}
+.tea-hero-sub {
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  color: rgba(255, 255, 255, 0.76);
+  line-height: 1.6;
+}
+.tea-hero-mark {
+  flex: none;
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 32rpx;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1rpx solid rgba(255, 255, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 46rpx;
+  font-weight: 800;
+  font-family: "STKaiti", "KaiTi", "Songti SC", serif;
+}
+.tea-stats {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 30rpx;
+}
+.stat-cell {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1rpx solid rgba(255, 255, 255, 0.18);
+  border-radius: 22rpx;
+  padding: 18rpx 16rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.stat-cell.warn {
+  background: rgba(255, 211, 143, 0.16);
+  border-color: rgba(255, 211, 143, 0.4);
+}
+.stat-num {
+  font-size: 44rpx;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 1rpx;
+}
+.stat-cell.warn .stat-num {
+  color: #ffe0ad;
+}
+.stat-label {
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.74);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tea-page .page-body {
+  padding-top: 28rpx;
+}
+
+/* ---------- 列表 ---------- */
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 0 8rpx 20rpx;
+}
+.list-count {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #123f3a;
+}
+.refresh-link {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #14524c;
+  padding: 6rpx 16rpx;
+  background: #e6f2f0;
+  border-radius: 20rpx;
+}
+.tea-card {
+  position: relative;
+  margin-bottom: 24rpx;
+  padding: 28rpx 28rpx 24rpx;
+  overflow: hidden;
+}
+.tea-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 28rpx;
+  bottom: 28rpx;
+  width: 8rpx;
+  border-radius: 0 8rpx 8rpx 0;
+  background: linear-gradient(180deg, #e0a64c, #b27a19);
+}
+.tea-inactive {
+  background: #f8fbfa;
+  box-shadow: none;
+}
+.tea-inactive::before {
+  background: #c9d6d4;
+}
+.tea-inactive .tea-name,
+.tea-inactive .grams-num {
+  color: #7b8a87;
+}
+.tea-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.tea-name-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.tea-name {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #123f3a;
+  letter-spacing: 1rpx;
+  word-break: break-all;
+}
+.tea-cat {
+  font-size: 22rpx;
+  color: #7d6a45;
+  background: #fbf3e4;
+  border-radius: 14rpx;
+  padding: 4rpx 14rpx;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.tea-grams {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6rpx;
+  margin-top: 22rpx;
+}
+.grams-num {
+  font-size: 60rpx;
+  font-weight: 800;
+  color: #14524c;
+  line-height: 1.1;
+  letter-spacing: 0.5rpx;
+}
+.grams-unit {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #14524c;
+  margin-right: 12rpx;
+}
+.grams-total {
+  font-size: 23rpx;
+  color: #8a9a97;
+}
+.tea-progress {
+  height: 12rpx;
+  margin-top: 18rpx;
+  border-radius: 6rpx;
+  background: #edf4f3;
+  overflow: hidden;
+}
+.tea-progress-in {
+  height: 100%;
+  border-radius: 6rpx;
+  background: linear-gradient(90deg, #2f8f84 0%, #14524c 100%);
+  min-width: 8rpx;
+}
+.meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16rpx 24rpx;
+  margin-top: 22rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx dashed #e3eeec;
+}
+.meta-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 180rpx;
+  flex: 1;
+}
+.meta-label {
+  font-size: 21rpx;
+  color: #93a19e;
+}
+.meta-value {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #334c47;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.meta-value.meta-danger {
+  color: #c05a2a;
+}
+.tea-hint {
+  margin-top: 20rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 18rpx;
+  font-size: 23rpx;
+  line-height: 1.6;
+}
+.hint-amber {
+  background: #fff7ea;
+  border: 1rpx solid #f3e0c0;
+  color: #a26712;
+}
+.hint-red {
+  background: #fff3f2;
+  border: 1rpx solid #f3d3d0;
+  color: #c0504a;
+}
+.empty-ico.gold {
+  background: #fbf1de;
+  color: #b27a19;
+}
+.tea-foot {
+  padding: 8rpx 16rpx 0;
+  text-align: center;
+  font-size: 22rpx;
+  color: #9aa8a5;
+  line-height: 1.7;
+}
+
+/* 小屏适配 */
+@media (max-width: 360px) {
+  .stat-label {
+    font-size: 19rpx;
+  }
+  .stat-num {
+    font-size: 38rpx;
+  }
+  .grams-num {
+    font-size: 52rpx;
+  }
+}

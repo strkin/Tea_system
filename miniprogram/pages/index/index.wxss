@@ -1,0 +1,336 @@
+/* 首页 / 个人概览 */
+.index-page {
+  min-height: 100vh;
+  padding-bottom: 56rpx;
+  background: #eef4f3;
+}
+
+/* ---------- 顶部问候 ---------- */
+.hero {
+  background: linear-gradient(155deg, #14524c 0%, #0f423d 58%, #1b6159 100%);
+  color: #ffffff;
+  padding: 40rpx 32rpx 144rpx;
+  border-radius: 0 0 44rpx 44rpx;
+}
+.hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+.hello-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.hello {
+  font-size: 44rpx;
+  font-weight: 800;
+  letter-spacing: 1rpx;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hello-sub {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.78);
+  letter-spacing: 0.5rpx;
+}
+.brand-mini {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 6rpx;
+  padding: 8rpx 20rpx 8rpx 10rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1rpx solid rgba(255, 255, 255, 0.26);
+  border-radius: 34rpx;
+}
+.brand-mark-mini {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.credit-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 28rpx;
+}
+.credit-line .tag-green {
+  background: rgba(255, 255, 255, 0.94);
+  color: #14524c;
+}
+.credit-line .tag-red {
+  background: #fdecea;
+  color: #c74a4a;
+}
+.credit-note {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.74);
+}
+
+/* 内容区上移，与顶部渐变衔接 */
+.page-body.overlap {
+  margin-top: -96rpx;
+  padding-top: 0;
+}
+
+/* ---------- 骨架屏 ---------- */
+.skeleton {
+  padding: 40rpx 32rpx;
+}
+.sk-row {
+  height: 30rpx;
+  border-radius: 15rpx;
+  background: #edf4f3;
+  margin-bottom: 26rpx;
+}
+.sk-row:last-child {
+  margin-bottom: 0;
+}
+.sk-w50 {
+  width: 50%;
+}
+.sk-w80 {
+  width: 80%;
+}
+.sk-w30 {
+  width: 30%;
+}
+.sk-balance {
+  display: flex;
+  gap: 20rpx;
+  margin-bottom: 26rpx;
+}
+.sk-block {
+  flex: 1;
+  height: 132rpx;
+  border-radius: 22rpx;
+  background: #f1f7f6;
+}
+
+/* ---------- 储值卡片 ---------- */
+.wallet-card {
+  position: relative;
+  background: linear-gradient(150deg, #ffffff 0%, #f3faf8 100%);
+  box-shadow: 0 16rpx 40rpx rgba(8, 50, 46, 0.16);
+  padding: 32rpx 30rpx 28rpx;
+}
+.wallet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 22rpx;
+}
+.wallet-label {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #123f3a;
+}
+.wallet-link {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #b07d2b;
+}
+.balance-row {
+  display: flex;
+  gap: 20rpx;
+}
+.bal-item {
+  flex: 1;
+  min-width: 0;
+  background: #f1f9f7;
+  border: 1rpx solid #dcece9;
+  border-radius: 22rpx;
+  padding: 20rpx 22rpx;
+}
+.bal-item.gift {
+  background: #fdf7ec;
+  border-color: #f1e2c6;
+}
+.bal-label {
+  font-size: 22rpx;
+  color: #6b7a77;
+}
+.bal-value {
+  margin-top: 6rpx;
+  font-size: 44rpx;
+  font-weight: 800;
+  color: #14524c;
+  letter-spacing: 1rpx;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.bal-item.gift .bal-value {
+  color: #b27a19;
+}
+.bal-value .rmb {
+  font-size: 26rpx;
+  margin-right: 4rpx;
+}
+.bal-expire {
+  margin-top: 6rpx;
+  font-size: 20rpx;
+  color: #a08a66;
+  line-height: 1.4;
+}
+.wallet-foot {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 26rpx;
+}
+.wallet-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 快捷入口 ---------- */
+.entries-title {
+  margin-top: 36rpx;
+  padding: 0 6rpx;
+}
+.entry-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.entry-card {
+  position: relative;
+  width: calc(50% - 12rpx);
+  margin-bottom: 24rpx;
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  background: #ffffff;
+  border-radius: 28rpx;
+  border: 1rpx solid #e6f0ee;
+  box-shadow: 0 8rpx 26rpx rgba(20, 82, 76, 0.06);
+  padding: 28rpx 22rpx;
+  box-sizing: border-box;
+}
+.entry-wide {
+  width: 100%;
+}
+.entry-hover {
+  background: #f6fbfa;
+  transform: scale(0.99);
+}
+.entry-ico {
+  flex: none;
+  width: 82rpx;
+  height: 82rpx;
+  border-radius: 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 34rpx;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+.ico-green {
+  background: linear-gradient(140deg, #237a70 0%, #14524c 100%);
+  box-shadow: 0 8rpx 18rpx rgba(20, 82, 76, 0.24);
+}
+.ico-blue {
+  background: linear-gradient(140deg, #5b9fd6 0%, #2f6ea8 100%);
+  box-shadow: 0 8rpx 18rpx rgba(47, 110, 168, 0.22);
+}
+.ico-gold {
+  background: linear-gradient(140deg, #e2aa52 0%, #b27a19 100%);
+  box-shadow: 0 8rpx 18rpx rgba(178, 122, 25, 0.24);
+}
+.ico-purple {
+  background: linear-gradient(140deg, #8e80cc 0%, #5d4fa0 100%);
+  box-shadow: 0 8rpx 18rpx rgba(93, 79, 160, 0.22);
+}
+.ico-teal {
+  background: linear-gradient(140deg, #2f968c 0%, #14524c 100%);
+  box-shadow: 0 8rpx 18rpx rgba(20, 82, 76, 0.22);
+}
+.entry-main {
+  flex: 1;
+  min-width: 0;
+}
+.entry-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #123f3a;
+  line-height: 1.35;
+}
+.entry-desc {
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  color: #8a9a96;
+  line-height: 1.45;
+}
+.entry-arrow {
+  flex: none;
+  font-size: 38rpx;
+  color: #b3c5c1;
+  line-height: 1;
+  padding-left: 4rpx;
+}
+.entry-badge {
+  position: absolute;
+  top: 16rpx;
+  right: 16rpx;
+}
+
+/* ---------- 小贴士 ---------- */
+.tip-banner {
+  background: linear-gradient(160deg, #f8fcfb 0%, #f1f8f6 100%);
+  border: 1rpx dashed #cfe2de;
+  border-radius: 26rpx;
+  padding: 26rpx 28rpx;
+  margin-bottom: 12rpx;
+}
+.tip-title {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #14524c;
+  margin-bottom: 10rpx;
+  letter-spacing: 1rpx;
+}
+.tip-line {
+  font-size: 23rpx;
+  color: #62736f;
+  line-height: 1.85;
+}
+
+/* 小屏适配 */
+@media (max-width: 360px) {
+  .hello {
+    font-size: 38rpx;
+  }
+  .bal-value {
+    font-size: 38rpx;
+  }
+  .entry-card {
+    padding: 24rpx 18rpx;
+    gap: 14rpx;
+  }
+  .entry-ico {
+    width: 72rpx;
+    height: 72rpx;
+    font-size: 30rpx;
+  }
+  .entry-title {
+    font-size: 27rpx;
+  }
+  .entry-desc {
+    font-size: 20rpx;
+  }
+}

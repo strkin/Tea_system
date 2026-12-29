@@ -1,0 +1,59 @@
+<view class="chat-page">
+  <!-- 对话区 -->
+  <scroll-view
+    class="thread"
+    scroll-y="{{true}}"
+    scroll-into-view="{{scrollInto}}"
+    scroll-with-animation="{{true}}"
+  >
+    <view wx:if="{{loading}}" class="thread-state">正在加载对话…</view>
+
+    <view wx:elif="{{loadError}}" class="thread-state">
+      <view class="empty-ico">!</view>
+      <view class="thread-error-text">{{loadError}}</view>
+      <button class="btn btn-ghost btn-sm thread-retry" bindtap="onRetry">重新加载</button>
+    </view>
+
+    <block wx:else>
+      <view wx:if="{{!hasMessages}}" class="chat-empty">
+        <view class="chat-empty-ico">服</view>
+        <view class="chat-empty-title">在线客服为您服务</view>
+        <view class="chat-empty-text">您好，这里是门店客服。订厢、存茶、充值、退款等问题都可以直接告诉我们，客服会尽快回复。</view>
+      </view>
+
+      <block wx:for="{{messages}}" wx:key="id">
+        <view wx:if="{{item.showDay}}" class="day-sep"><text class="day-sep-text">{{item.dayText}}</text></view>
+        <view id="msg-{{item.id}}" class="chat-row {{item.mine ? 'mine' : ''}}">
+          <view class="chat-avatar {{item.mine ? 'avatar-mine' : 'avatar-peer'}}">{{item.avatarChar}}</view>
+          <view class="chat-main">
+            <view class="chat-name">{{item.senderLabel}}</view>
+            <view class="chat-bubble"><text user-select="{{true}}">{{item.content}}</text></view>
+            <view class="chat-time">{{item.timeText}}</view>
+          </view>
+        </view>
+      </block>
+
+      <view id="msg-empty" class="thread-bottom"></view>
+    </block>
+  </scroll-view>
+
+  <!-- 输入栏 -->
+  <view wx:if="{{!loadError}}" class="input-bar">
+    <view class="input-wrap">
+      <input
+        class="chat-input"
+        type="text"
+        value="{{draft}}"
+        maxlength="1000"
+        placeholder="输入消息，向客服咨询…"
+        placeholder-class="ph"
+        confirm-type="send"
+        confirm-hold="{{true}}"
+        cursor-spacing="20"
+        bindinput="onInput"
+        bindconfirm="onSend"
+      />
+    </view>
+    <button class="send-btn" disabled="{{sending || !draft}}" bindtap="onSend">{{sending ? '发送中' : '发送'}}</button>
+  </view>
+</view>

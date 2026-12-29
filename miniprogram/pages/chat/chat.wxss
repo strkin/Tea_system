@@ -1,0 +1,214 @@
+/* 客服对话页：整页纵向弹性布局，scroll-view 占满剩余高度，输入栏吸底 */
+page {
+  height: 100%;
+}
+.chat-page {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #edf6f5 0%, #f8fcfb 100%);
+  box-sizing: border-box;
+}
+
+/* ---------- 消息滚动区 ---------- */
+.thread {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+  padding: 24rpx 24rpx 8rpx;
+  box-sizing: border-box;
+}
+.thread-state {
+  padding: 120rpx 32rpx;
+  text-align: center;
+  color: #84938f;
+  font-size: 26rpx;
+}
+.thread-error-text {
+  font-size: 26rpx;
+  color: #7a8885;
+  line-height: 1.7;
+  margin-bottom: 24rpx;
+  word-break: break-all;
+}
+.thread-retry {
+  display: inline-flex;
+}
+.thread-bottom {
+  height: 28rpx;
+}
+
+/* 空对话引导 */
+.chat-empty {
+  margin: 80rpx auto 40rpx;
+  padding: 0 32rpx;
+  text-align: center;
+  max-width: 620rpx;
+}
+.chat-empty-ico {
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 40rpx;
+  margin: 0 auto 26rpx;
+  background: linear-gradient(145deg, #237a70 0%, #14524c 100%);
+  color: #ffffff;
+  font-size: 48rpx;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 14rpx 30rpx rgba(20, 82, 76, 0.24);
+}
+.chat-empty-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #123f3a;
+  margin-bottom: 14rpx;
+}
+.chat-empty-text {
+  font-size: 25rpx;
+  color: #7a8a86;
+  line-height: 1.8;
+}
+
+/* 日期分隔 */
+.day-sep {
+  display: flex;
+  justify-content: center;
+  margin: 14rpx 0 26rpx;
+}
+.day-sep-text {
+  font-size: 22rpx;
+  color: #8fa19d;
+  background: rgba(20, 82, 76, 0.06);
+  border-radius: 20rpx;
+  padding: 4rpx 20rpx;
+  line-height: 1.6;
+}
+
+/* ---------- 气泡 ---------- */
+.chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  margin-bottom: 28rpx;
+}
+.chat-row.mine {
+  flex-direction: row-reverse;
+}
+.chat-avatar {
+  flex: none;
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 28rpx;
+  font-weight: 800;
+}
+.avatar-peer {
+  background: linear-gradient(145deg, #237a70 0%, #14524c 100%);
+  box-shadow: 0 6rpx 14rpx rgba(20, 82, 76, 0.2);
+}
+.avatar-mine {
+  background: linear-gradient(145deg, #4f9c92 0%, #2c7b71 100%);
+}
+.chat-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 76%;
+}
+.chat-row.mine .chat-main {
+  align-items: flex-end;
+}
+.chat-name {
+  font-size: 22rpx;
+  color: #7f908c;
+  margin: 0 6rpx 8rpx;
+  line-height: 1.4;
+  word-break: break-all;
+}
+.chat-bubble {
+  max-width: 100%;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1rpx solid #e0ecea;
+  border-radius: 8rpx 26rpx 26rpx 26rpx;
+  padding: 18rpx 24rpx;
+  font-size: 29rpx;
+  line-height: 1.7;
+  color: #2f3f3c;
+  white-space: pre-wrap;
+  word-break: break-all;
+  box-shadow: 0 6rpx 18rpx rgba(20, 82, 76, 0.06);
+}
+.chat-row.mine .chat-bubble {
+  background: linear-gradient(150deg, #1f6f66 0%, #14524c 100%);
+  border-color: #14524c;
+  color: #ffffff;
+  border-radius: 26rpx 8rpx 26rpx 26rpx;
+  box-shadow: 0 8rpx 20rpx rgba(20, 82, 76, 0.24);
+}
+.chat-time {
+  margin: 8rpx 8rpx 0;
+  font-size: 21rpx;
+  color: #9aa8a5;
+  line-height: 1.4;
+}
+
+/* ---------- 底部输入栏 ---------- */
+.input-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 16rpx 22rpx;
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-top: 1rpx solid #e4efed;
+  box-shadow: 0 -6rpx 20rpx rgba(20, 82, 76, 0.05);
+}
+.input-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 78rpx;
+  display: flex;
+  align-items: center;
+  padding: 0 28rpx;
+  background: #f5faf9;
+  border: 1rpx solid #d9e8e5;
+  border-radius: 39rpx;
+}
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 72rpx;
+  font-size: 28rpx;
+  color: #1d3a36;
+}
+.send-btn {
+  flex: none;
+  height: 78rpx;
+  line-height: 78rpx;
+  padding: 0 36rpx;
+  border-radius: 39rpx;
+  background: linear-gradient(135deg, #1f6f66 0%, #14524c 100%);
+  color: #ffffff;
+  font-size: 28rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  box-shadow: 0 8rpx 18rpx rgba(20, 82, 76, 0.22);
+}
+.send-btn::after {
+  border: none;
+}
+.send-btn[disabled] {
+  background: #b7cdc9 !important;
+  color: #ffffff !important;
+  box-shadow: none;
+  opacity: 1;
+}

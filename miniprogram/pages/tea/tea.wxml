@@ -1,0 +1,96 @@
+<view class="page tea-page">
+  <!-- 顶部概览 -->
+  <view class="tea-hero">
+    <view class="tea-hero-top">
+      <view class="tea-hero-main">
+        <view class="tea-hero-title">我的存茶</view>
+        <view class="tea-hero-sub">每一罐茶的余量与保质期，都在这里</view>
+      </view>
+      <view class="tea-hero-mark">茶</view>
+    </view>
+    <view class="tea-stats">
+      <view class="stat-cell">
+        <text class="stat-num">{{totalCount}}</text>
+        <text class="stat-label">存茶记录</text>
+      </view>
+      <view class="stat-cell">
+        <text class="stat-num">{{activeCount}}</text>
+        <text class="stat-label">在存中</text>
+      </view>
+      <view class="stat-cell {{attentionCount > 0 ? 'warn' : ''}}">
+        <text class="stat-num">{{attentionCount}}</text>
+        <text class="stat-label">临期 / 过期提醒</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="page-body">
+    <view wx:if="{{loading}}" class="card loading-box">正在加载存茶记录…</view>
+
+    <view wx:elif="{{error}}" class="card error-box">
+      <view class="empty-ico">!</view>
+      <view class="error-text">{{error}}</view>
+      <button class="btn btn-ghost btn-sm" bindtap="retryLoad">重新加载</button>
+    </view>
+
+    <view wx:elif="{{!teas.length}}" class="card empty">
+      <view class="empty-ico gold">茶</view>
+      <view class="empty-title">还没有寄存茶叶</view>
+      <view class="empty-sub">到店把茶叶交给店员登记贴签后，就可以在这里查看罐号、剩余克数与到期日啦</view>
+      <button class="btn btn-primary btn-sm empty-btn" bindtap="onContact">咨询存茶 / 联系客服</button>
+    </view>
+
+    <block wx:else>
+      <view class="list-head">
+        <text class="list-count">共 {{teas.length}} 罐</text>
+        <text class="refresh-link" bindtap="onRefresh">{{refreshing ? '刷新中…' : '刷新'}}</text>
+      </view>
+
+      <view
+        wx:for="{{teas}}"
+        wx:key="id"
+        class="card tea-card {{item.isActive ? '' : 'tea-inactive'}}"
+      >
+        <view class="tea-top">
+          <view class="tea-name-wrap">
+            <text class="tea-name">{{item.teaName}}</text>
+            <text class="tea-cat">{{item.category}}</text>
+          </view>
+          <text class="tag {{item.badgeClass}}">{{item.badgeText}}</text>
+        </view>
+
+        <view class="tea-grams">
+          <text class="grams-num">{{item.remainingText}}</text>
+          <text class="grams-unit">克</text>
+          <text class="grams-total">/ 入库 {{item.totalText}} 克</text>
+        </view>
+        <view wx:if="{{item.isActive}}" class="tea-progress">
+          <view class="tea-progress-in" style="width: {{item.percent}}%;"></view>
+        </view>
+
+        <view class="meta-grid">
+          <view class="meta-cell">
+            <text class="meta-label">罐号</text>
+            <text class="meta-value">{{item.canNo}}</text>
+          </view>
+          <view class="meta-cell">
+            <text class="meta-label">寄存日期</text>
+            <text class="meta-value">{{item.storageDate}}</text>
+          </view>
+          <view class="meta-cell">
+            <text class="meta-label">到期日期</text>
+            <text class="meta-value {{item.expireDanger ? 'meta-danger' : ''}}">{{item.expireDate}}</text>
+          </view>
+          <view wx:if="{{item.remark}}" class="meta-cell">
+            <text class="meta-label">备注</text>
+            <text class="meta-value">{{item.remark}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{item.hasHint}}" class="tea-hint {{item.hintClass}}">{{item.hintText}}</view>
+      </view>
+
+      <view class="tea-foot">存茶状态与克数由门店操作后同步更新，如有疑问可联系在线客服。</view>
+    </block>
+  </view>
+</view>

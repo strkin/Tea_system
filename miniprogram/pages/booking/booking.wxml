@@ -1,0 +1,193 @@
+<view class="page booking-page">
+  <view class="page-body">
+    <!-- 时段选择 -->
+    <view class="card time-card">
+      <view class="section-title">
+        <text class="title-main">选择到店时段</text>
+        <text class="section-sub">{{durationText ? '时长 ' + durationText : '30 分钟起订'}}</text>
+      </view>
+
+      <view class="field">
+        <view class="field-label">到店日期</view>
+        <picker mode="date" value="{{date}}" start="{{minDate}}" end="{{maxDate}}" bindchange="onDateChange">
+          <view class="picker-box" hover-class="picker-hover">
+            <text class="picker-ico">日</text>
+            <text class="picker-value">{{date || '请选择日期'}}</text>
+            <text class="picker-arrow">选择日期 ›</text>
+          </view>
+        </picker>
+      </view>
+
+      <view class="time-row">
+        <view class="time-half">
+          <view class="field-label">开始时间</view>
+          <picker mode="time" value="{{startClock}}" start="00:00" end="23:30" bindchange="onStartTimeChange">
+            <view class="picker-box time-box" hover-class="picker-hover">
+              <text class="picker-ico">始</text>
+              <text class="picker-value">{{startClock || '--:--'}}</text>
+              <text class="picker-arrow">›</text>
+            </view>
+          </picker>
+        </view>
+        <view class="time-dash">至</view>
+        <view class="time-half">
+          <view class="field-label">结束时间</view>
+          <picker mode="time" value="{{endClock}}" start="00:00" end="23:30" bindchange="onEndTimeChange">
+            <view class="picker-box time-box" hover-class="picker-hover">
+              <text class="picker-ico">终</text>
+              <text class="picker-value">{{endClock || '--:--'}}</text>
+              <text class="picker-arrow">›</text>
+            </view>
+          </picker>
+        </view>
+      </view>
+
+      <view class="time-hint">日期、开始时间、结束时间分别弹出选择；时间为 30 分钟刻度，仅支持当天内时段。</view>
+      <view wx:if="{{timeError}}" class="form-error">{{timeError}}</view>
+      <button class="btn btn-primary search-btn" loading="{{searching}}" disabled="{{searching}}" bindtap="onSearch">{{searching ? '正在查询…' : '查询可订包厢'}}</button>
+    </view>
+
+    <!-- 查询中 -->
+    <view wx:if="{{searching}}" class="card loading-box mt24">正在为你查找可订包厢…</view>
+
+    <!-- 可订包厢 -->
+    <block wx:elif="{{searched}}">
+      <view class="section-title list-title">
+        <text class="title-main">可订包厢</text>
+        <text wx:if="{{rooms.length}}" class="section-sub">共 {{rooms.length}} 间可选</text>
+      </view>
+
+      <view wx:if="{{loadError}}" class="card error-box">
+        <view class="empty-ico">!</view>
+        <view class="error-text">{{loadError}}</view>
+        <button class="btn btn-ghost btn-sm" bindtap="onSearch">重新查询</button>
+      </view>
+
+      <view wx:elif="{{!rooms.length}}" class="card empty">
+        <view class="empty-ico">空</view>
+        <view class="empty-title">该时段暂无可订包厢</view>
+        <view class="empty-sub">换个日期或时间再试试吧</view>
+      </view>
+
+      <block wx:else>
+        <view
+          wx:for="{{rooms}}"
+          wx:key="id"
+          class="room-card {{selectedRoomId === item.id ? 'active' : ''}}"
+          hover-class="room-hover"
+          bindtap="onSelectRoom"
+          data-id="{{item.id}}"
+        >
+          <view class="room-main">
+            <view class="room-top">
+              <text class="room-name">{{item.roomName}}</text>
+              <text wx:if="{{item.roomNo}}" class="room-no">No.{{item.roomNo}}</text>
+            </view>
+            <view class="room-meta">{{item.metaText}}</view>
+            <view wx:if="{{item.equipment}}" class="room-equip">配套：{{item.equipment}}</view>
+            <view wx:if="{{item.remark}}" class="room-remark">{{item.remark}}</view>
+          </view>
+          <view class="room-radio {{selectedRoomId === item.id ? 'on' : ''}}">{{selectedRoomId === item.id ? '✓' : ''}}</view>
+        </view>
+
+        <!-- 双价报价 -->
+        <block wx:if="{{selectedRoom}}">
+          <view class="section-title quote-title">
+            <text class="title-main">选择计价方式</text>
+            <text class="section-sub">{{selectedRoom.roomName}} · {{durationText}}</text>
+          </view>
+
+          <view wx:if="{{quoteLoading}}" class="card loading-box">正在计算分时价与包段价…</view>
+
+          <view wx:elif="{{quoteError}}" class="card error-box">
+            <view class="empty-ico">!</view>
+            <view class="error-text">{{quoteError}}</view>
+            <button class="btn btn-ghost btn-sm" bindtap="onRetryQuote">重新报价</button>
+          </view>
+
+          <block wx:elif="{{quoteTime}}">
+            <view class="plan-grid {{pkgAvailable ? '' : 'single'}}">
+              <view
+                class="plan-card {{plan === 'time' ? 'active' : ''}}"
+                hover-class="plan-hover"
+                bindtap="onSelectPlan"
+                data-plan="time"
+              >
+                <view class="plan-head">
+                  <text class="plan-name">分时计价</text>
+                  <text wx:if="{{quoteTime.cheaper}}" class="tag tag-primary plan-cheaper">更省</text>
+                </view>
+                <view class="plan-price"><text class="rmb">¥</text>{{quoteTime.payableText}}</view>
+                <view class="plan-sub">{{quoteTime.subText}}</view>
+                <view class="plan-check">{{plan === 'time' ? '✓ 已选择' : '点击选择'}}</view>
+              </view>
+
+              <view
+                wx:if="{{pkgAvailable}}"
+                class="plan-card {{plan === 'pkg' ? 'active' : ''}}"
+                hover-class="plan-hover"
+                bindtap="onSelectPlan"
+                data-plan="pkg"
+              >
+                <view class="plan-head">
+                  <text class="plan-name">包段计价</text>
+                  <text wx:if="{{quotePkg.cheaper}}" class="tag tag-primary plan-cheaper">更省</text>
+                </view>
+                <view class="plan-price"><text class="rmb">¥</text>{{quotePkg.payableText}}</view>
+                <view class="plan-sub">{{quotePkg.subText}}</view>
+                <view class="plan-check">{{plan === 'pkg' ? '✓ 已选择' : '点击选择'}}</view>
+              </view>
+            </view>
+
+            <view wx:if="{{quoteTip}}" class="plan-tip">{{quoteTip}}</view>
+
+            <!-- 当前计价的明细 -->
+            <view wx:if="{{activeQuote}}" class="card quote-card">
+              <view class="quote-head">
+                <text class="quote-plan">{{activeQuote.planName}}明细</text>
+                <text class="quote-dur">共 {{activeQuote.durationText}}</text>
+              </view>
+              <view class="quote-row">
+                <text class="quote-label">原价</text>
+                <text class="quote-val">¥{{activeQuote.originalText}}</text>
+              </view>
+              <view wx:if="{{activeQuote.hasDiscount}}" class="quote-row discount">
+                <text class="quote-label">会员优惠{{activeQuote.rateText ? '（' + activeQuote.rateText + '）' : ''}}</text>
+                <text class="quote-val">-¥{{activeQuote.discountText}}</text>
+              </view>
+              <view wx:if="{{activeQuote.hasSegments}}" class="seg-list">
+                <view wx:for="{{activeQuote.segments}}" wx:key="key" class="seg-row">
+                  <text class="seg-label">{{item.label}}</text>
+                  <text class="seg-amount">¥{{item.amountText}}</text>
+                </view>
+              </view>
+              <view class="quote-total">
+                <text class="total-label">应付金额</text>
+                <text class="total-price"><text class="total-rmb">¥</text>{{activeQuote.payableText}}</text>
+              </view>
+            </view>
+
+            <view class="submit-area">
+              <button
+                class="btn btn-primary submit-btn"
+                loading="{{submitting}}"
+                disabled="{{submitting || !activeQuote}}"
+                bindtap="onSubmit"
+              >{{submitting ? '正在处理…' : submitText}}</button>
+              <view class="submit-note">提交后将创建订单并直接发起支付；支付取消或失败时订单会保留在“我的订单”中，可稍后继续支付。</view>
+            </view>
+          </block>
+        </block>
+      </block>
+    </block>
+
+    <!-- 未查询前的提示 -->
+    <view wx:else class="card guide-card">
+      <view class="guide-title">订厢说明</view>
+      <view class="guide-line">1. 选好日期与起止时间后点击“查询可订包厢”。</view>
+      <view class="guide-line">2. 选中包厢后，会同时给出“分时价”和“包段价”，严格更便宜的一种标注“更省”并默认选中。</view>
+      <view class="guide-line">3. 会员折扣已自动计入报价，应付金额与实际支付一致。</view>
+      <view class="guide-line">4. 到店后向前台出示入场码核销，核销后才开始计时。</view>
+    </view>
+  </view>
+</view>

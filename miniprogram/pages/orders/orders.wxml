@@ -1,0 +1,83 @@
+<view class="page orders-page">
+  <view class="page-body">
+    <view wx:if="{{loading}}" class="card loading-box">正在加载订单…</view>
+
+    <view wx:elif="{{error}}" class="card error-box">
+      <view class="empty-ico">!</view>
+      <view class="error-text">{{error}}</view>
+      <button class="btn btn-ghost btn-sm" bindtap="retryLoad">重新加载</button>
+    </view>
+
+    <view wx:elif="{{!orders.length}}" class="card empty">
+      <view class="empty-ico">单</view>
+      <view class="empty-title">还没有订厢记录</view>
+      <view class="empty-sub">选个时间，来喝杯茶吧</view>
+      <button class="btn btn-primary btn-sm empty-btn" bindtap="onGoBooking">去订厢</button>
+    </view>
+
+    <block wx:else>
+      <view class="list-head">
+        <text class="list-count">共 {{orders.length}} 个订单</text>
+        <text wx:if="{{pendingCount > 0}}" class="pending-tip">{{pendingCount}} 个待支付</text>
+        <text wx:else class="list-refresh">下拉可刷新</text>
+      </view>
+
+      <view wx:for="{{orders}}" wx:key="id" class="card order-card {{item.inactive ? 'order-inactive' : ''}}">
+        <view class="order-head">
+          <view class="order-room-wrap">
+            <text class="order-room">{{item.roomName}}</text>
+            <text class="order-mode">{{item.usePackageText}}</text>
+          </view>
+          <text class="tag {{item.statusClass}}">{{item.statusText}}</text>
+        </view>
+
+        <view class="order-time">
+          <text class="time-ico">时</text>
+          <text class="time-text">{{item.startText}} ~ {{item.endText}}</text>
+        </view>
+
+        <view class="order-line">
+          <view class="order-amount">
+            <text class="amount-label">订单金额</text>
+            <text class="rmb">¥</text>
+            <text class="amount-num">{{item.totalText}}</text>
+          </view>
+          <text wx:if="{{item.paidLine}}" class="order-paid">{{item.paidLine}}</text>
+        </view>
+
+        <view wx:if="{{item.showEntryCode}}" class="entry-code">
+          <text class="entry-label">入场码</text>
+          <text class="entry-num">{{item.entryCode}}</text>
+          <text class="entry-tip">到店向前台出示核销</text>
+        </view>
+
+        <view wx:if="{{item.showPayMethod}}" class="order-sub">
+          <text class="order-pay-method">{{item.payMethodText}}</text>
+          <text class="order-no">{{item.bookingNo}}</text>
+        </view>
+        <view wx:if="{{item.showCancelNote}}" class="order-note">取消原因：{{item.cancelReason}}</view>
+
+        <view wx:if="{{item.canPay || item.canCancel}}" class="order-actions">
+          <button
+            wx:if="{{item.canPay}}"
+            class="btn btn-primary btn-sm action-btn"
+            loading="{{payingId === item.id}}"
+            disabled="{{payingId === item.id || cancellingId === item.id}}"
+            bindtap="onPay"
+            data-id="{{item.id}}"
+          >{{payingId === item.id ? '支付中…' : '去支付'}}</button>
+          <button
+            wx:if="{{item.canCancel}}"
+            class="btn btn-danger btn-sm action-btn"
+            loading="{{cancellingId === item.id}}"
+            disabled="{{payingId === item.id || cancellingId === item.id}}"
+            bindtap="onCancel"
+            data-id="{{item.id}}"
+          >{{cancellingId === item.id ? '处理中…' : '取消预订'}}</button>
+        </view>
+      </view>
+
+      <view class="orders-foot">仅展示当前登录会员的订厢订单；取消退款按距离开场时间分档计算。</view>
+    </block>
+  </view>
+</view>

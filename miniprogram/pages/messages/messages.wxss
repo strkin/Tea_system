@@ -1,0 +1,235 @@
+/* 消息中心 */
+.messages-page {
+  min-height: 100vh;
+  background: #eef4f3;
+  padding-bottom: 48rpx;
+}
+
+/* ---------- 顶部操作卡 ---------- */
+.msg-hero {
+  background: linear-gradient(150deg, #14524c 0%, #0f423d 60%, #1b6159 100%);
+  border-radius: 30rpx;
+  padding: 30rpx 28rpx 26rpx;
+  color: #ffffff;
+  box-shadow: 0 14rpx 34rpx rgba(8, 50, 46, 0.2);
+}
+.msg-hero-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.msg-hero-main {
+  flex: 1;
+  min-width: 0;
+}
+.msg-hero-title {
+  font-size: 38rpx;
+  font-weight: 800;
+  letter-spacing: 1rpx;
+  line-height: 1.3;
+}
+.msg-hero-sub {
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: rgba(255, 255, 255, 0.76);
+  line-height: 1.6;
+}
+.msg-unread-pill {
+  flex: none;
+  margin-top: 4rpx;
+  padding: 6rpx 18rpx;
+  border-radius: 24rpx;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1rpx solid rgba(255, 255, 255, 0.3);
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+}
+.msg-hero-actions {
+  display: flex;
+  gap: 18rpx;
+  margin-top: 26rpx;
+}
+.msg-service-btn {
+  flex: 1;
+  height: 70rpx;
+  background: #ffffff;
+  color: #14524c;
+  font-weight: 700;
+  border-radius: 35rpx;
+}
+.msg-service-btn::after {
+  border: none;
+}
+.msg-read-btn {
+  flex: 1;
+  height: 70rpx;
+  border-radius: 35rpx;
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+  border: 1rpx solid rgba(255, 255, 255, 0.42) !important;
+  font-weight: 600;
+}
+.msg-read-btn::after {
+  border: none;
+}
+.msg-read-btn[disabled] {
+  opacity: 0.45;
+}
+
+/* ---------- 列表 ---------- */
+.list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 32rpx 8rpx 18rpx;
+}
+.list-count {
+  font-size: 29rpx;
+  font-weight: 700;
+  color: #123f3a;
+}
+.list-hint {
+  font-size: 22rpx;
+  color: #93a19e;
+}
+.conv-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 20rpx;
+  background: #ffffff;
+  border: 1rpx solid #e6f0ee;
+  border-radius: 26rpx;
+  padding: 24rpx 24rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 6rpx 20rpx rgba(20, 82, 76, 0.05);
+}
+.conv-hover {
+  background: #f7fbfa;
+}
+.conv-item.unread {
+  border-color: #cfe4df;
+  background: linear-gradient(160deg, #f7fcfb 0%, #ffffff 100%);
+}
+.conv-avatar {
+  flex: none;
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 34rpx;
+  font-weight: 800;
+}
+.avatar-service {
+  background: linear-gradient(140deg, #237a70 0%, #14524c 100%);
+  box-shadow: 0 8rpx 18rpx rgba(20, 82, 76, 0.22);
+}
+.avatar-booking {
+  background: linear-gradient(140deg, #3f9a8e 0%, #1f6a62 100%);
+  box-shadow: 0 8rpx 18rpx rgba(31, 106, 98, 0.22);
+}
+.avatar-tea {
+  background: linear-gradient(140deg, #e2aa52 0%, #b27a19 100%);
+  box-shadow: 0 8rpx 18rpx rgba(178, 122, 25, 0.22);
+}
+.avatar-wallet {
+  background: linear-gradient(140deg, #5b9fd6 0%, #2f6ea8 100%);
+  box-shadow: 0 8rpx 18rpx rgba(47, 110, 168, 0.2);
+}
+.avatar-system {
+  background: linear-gradient(140deg, #8a98a4 0%, #64727f 100%);
+}
+.avatar-internal {
+  background: linear-gradient(140deg, #8e80cc 0%, #5d4fa0 100%);
+}
+.conv-main {
+  flex: 1;
+  min-width: 0;
+}
+.conv-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+}
+.conv-line.sub {
+  justify-content: flex-start;
+  margin-top: 10rpx;
+}
+.conv-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1d3a36;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conv-item.unread .conv-title {
+  font-weight: 800;
+  color: #14524c;
+}
+.conv-time {
+  flex: none;
+  font-size: 22rpx;
+  color: #93a19e;
+}
+.conv-snippet {
+  flex: 1;
+  min-width: 0;
+  font-size: 25rpx;
+  color: #75847f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.unread-dot {
+  flex: none;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: #d9534f;
+  margin-right: 4rpx;
+}
+.conv-badge {
+  flex: none;
+}
+.conv-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.type-pill {
+  flex: none;
+  font-size: 20rpx;
+  color: #5f7772;
+  background: #eef6f4;
+  border-radius: 12rpx;
+  padding: 4rpx 14rpx;
+  line-height: 1.5;
+}
+.conv-sub {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  color: #9aa8a5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.messages-foot {
+  padding: 10rpx 16rpx 0;
+  text-align: center;
+  font-size: 22rpx;
+  color: #9aa8a5;
+  line-height: 1.7;
+}

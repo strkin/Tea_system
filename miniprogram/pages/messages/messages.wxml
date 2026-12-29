@@ -1,0 +1,68 @@
+<view class="page messages-page">
+  <view class="page-body">
+    <!-- 顶部操作区 -->
+    <view class="msg-hero">
+      <view class="msg-hero-head">
+        <view class="msg-hero-main">
+          <view class="msg-hero-title">消息中心</view>
+          <view class="msg-hero-sub">客服咨询与订厢、存茶、账户通知都在这里</view>
+        </view>
+        <view wx:if="{{totalUnread > 0}}" class="msg-unread-pill">{{totalUnreadText}} 条未读</view>
+      </view>
+      <view class="msg-hero-actions">
+        <button class="btn btn-sm msg-service-btn" bindtap="onContactService">联系客服</button>
+        <button class="btn btn-sm msg-read-btn" disabled="{{totalUnread <= 0}}" bindtap="onReadAll">全部已读</button>
+      </view>
+    </view>
+
+    <view wx:if="{{loading}}" class="card loading-box">正在加载消息…</view>
+
+    <view wx:elif="{{error}}" class="card error-box">
+      <view class="empty-ico">!</view>
+      <view class="error-text">{{error}}</view>
+      <button class="btn btn-ghost btn-sm" bindtap="retryLoad">重新加载</button>
+    </view>
+
+    <view wx:elif="{{!items.length}}" class="card empty">
+      <view class="empty-ico">信</view>
+      <view class="empty-title">暂时没有消息</view>
+      <view class="empty-sub">有问题可以直接联系客服；订厢、支付、开场提醒等通知也会出现在这里</view>
+      <button class="btn btn-primary btn-sm empty-btn" bindtap="onContactService">联系客服</button>
+    </view>
+
+    <block wx:else>
+      <view class="list-head">
+        <text class="list-count">全部会话</text>
+        <text class="list-hint">共 {{items.length}} 个 · 打开会话即已读</text>
+      </view>
+
+      <view
+        wx:for="{{items}}"
+        wx:key="key"
+        class="conv-item {{item.hasUnread ? 'unread' : ''}}"
+        hover-class="conv-hover"
+        bindtap="onOpenItem"
+        data-key="{{item.key}}"
+      >
+        <view class="conv-avatar avatar-{{item.category}}">{{item.catChar}}</view>
+        <view class="conv-main">
+          <view class="conv-line">
+            <text class="conv-title">{{item.title}}</text>
+            <text class="conv-time">{{item.timeText}}</text>
+          </view>
+          <view class="conv-line sub">
+            <view wx:if="{{item.hasUnread}}" class="unread-dot"></view>
+            <text class="conv-snippet">{{item.snippet}}</text>
+            <view wx:if="{{item.hasUnread}}" class="badge conv-badge">{{item.unreadText}}</view>
+          </view>
+          <view class="conv-meta">
+            <text class="type-pill">{{item.typeLabel}}</text>
+            <text wx:if="{{item.subtitle}}" class="conv-sub">{{item.subtitle}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="messages-foot">列表每 5 秒自动刷新；下拉可手动刷新。</view>
+    </block>
+  </view>
+</view>
