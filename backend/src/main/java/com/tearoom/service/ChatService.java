@@ -264,7 +264,7 @@ public class ChatService {
 
     // ==================== 内部辅助 ====================
 
-    private ChatConversation requireConversation(LoginUser user, Long id) {
+    public ChatConversation requireConversation(LoginUser user, Long id) {
         ChatConversation c = id == null ? null : convMapper.selectById(id);
         if (c == null) throw new BizException("会话不存在");
         if (user.isCustomer()) {
@@ -358,13 +358,14 @@ public class ChatService {
     private String roleName(String role) {
         if ("STORE_MANAGER".equals(role)) return "店长";
         if ("CLERK".equals(role)) return "店员";
-        return "客服";
+        if ("CUSTOMER_SERVICE".equals(role)) return "客服";
+        return "员工";
     }
 
     private String staffTitle(Staff s) {
         String rn = roleName(s.getRole());
         String sn = s.getStaffName() == null ? rn : s.getStaffName();
-        return rn.equals(sn) ? sn : sn + "（" + rn + "）";
+        return sn.contains(rn) ? sn : sn + "（" + rn + "）";
     }
 
     /** 会话标题 [0] 与副标题 [1]，按查看者视角不同 */

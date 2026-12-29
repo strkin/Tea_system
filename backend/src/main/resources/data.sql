@@ -1,7 +1,8 @@
 -- 演示数据（幂等：显式主键 + INSERT IGNORE）
 INSERT IGNORE INTO t_staff (id, username, password_hash, staff_name, role, phone, status) VALUES
 (1, 'manager', '178af6a925599a8a87f4d9a3b54e96a1ee288233f716214480d30dc27e511dbb', '店长', 'STORE_MANAGER', '13900000001', 1),
-(2, 'clerk', '178af6a925599a8a87f4d9a3b54e96a1ee288233f716214480d30dc27e511dbb', '店员小周', 'CLERK', '13900000002', 1);
+(2, 'clerk', '178af6a925599a8a87f4d9a3b54e96a1ee288233f716214480d30dc27e511dbb', '店员小周', 'CLERK', '13900000002', 1),
+(3, 'kefu', '178af6a925599a8a87f4d9a3b54e96a1ee288233f716214480d30dc27e511dbb', '客服小林', 'CUSTOMER_SERVICE', '13900000003', 1);
 
 INSERT IGNORE INTO t_member (id, phone, password_hash, nickname, member_level, discount_rate, principal_balance, gift_balance, gift_expire_at, status) VALUES
 (1, '13800000001', '178af6a925599a8a87f4d9a3b54e96a1ee288233f716214480d30dc27e511dbb', '张小明', 2, 0.90, 500.00, 50.00, '2027-12-31 23:59:59', 1),

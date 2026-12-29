@@ -54,6 +54,7 @@
             <b>{{ detail.title }}</b>
             <span class="muted" v-if="detail.subtitle">{{ detail.subtitle }}</span>
           </div>
+          <button v-if="detail.source === 'chat'" type="button" class="call-btn" :disabled="!!call || !!incoming" @click="startCall">语音通话</button>
         </div>
 
         <!-- 客服 / 同事对话 -->
@@ -77,6 +78,16 @@
                 </div>
               </div>
             </template>
+          </div>
+          <div v-if="call" class="call-bar" :class="callPhase">
+            <div class="call-info">
+              <span class="call-dot"></span>
+              <div>
+                <div class="call-peer">{{ call.peerName || '语音通话' }} · {{ callStatusText }}</div>
+                <div class="call-sub">{{ callPhase === 'connected' ? '已接通 · 浏览器点对点语音' : (call.isCaller ? '等待对方接听…' : '正在建立语音连接…') }}</div>
+              </div>
+            </div>
+            <el-button type="danger" round size="small" @click="hangupCall">{{ callPhase === 'calling' ? '取消呼叫' : '挂断' }}</el-button>
           </div>
           <div class="chat-input">
             <el-input v-model="draft" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }" resize="none" maxlength="1000"
@@ -139,6 +150,19 @@
         <el-button type="primary" round @click="confirmNewChat">开始对话</el-button>
       </template>
     </el-dialog>
+
+    <!-- 语音来电 -->
+    <div v-if="incoming" class="incoming-mask">
+      <div class="incoming-card">
+        <div class="incoming-avatar">话</div>
+        <div class="incoming-title">{{ incoming.peerName || incoming.callerName }} 邀请你语音通话</div>
+        <div class="incoming-sub">45 秒内无人接听会自动取消</div>
+        <div class="incoming-actions">
+          <el-button round @click="rejectIncoming">拒绝</el-button>
+          <el-button type="primary" round @click="acceptIncoming">接听</el-button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -309,6 +333,7 @@ function peerChar() {
 }
 
 function backToList() {
+  if (call.value) hangupCall()
   detail.value = null
   activeKey.value = ''
   loadAll()
@@ -322,6 +347,7 @@ async function readAll() {
   if (detail.value && detail.value.messages) detail.value.messages.forEach(m => { m.readFlag = 1 })
 }
 function goBack() {
+  if (call.value) hangupCall()
   router.push(isCustomer.value ? '/customer' : '/admin')
 }
 
@@ -396,9 +422,203 @@ async function pollChats() {
   } catch (e) {}
 }
 
+// ==================== 语音通话（WebRTC + 轮询信令） ====================
+const call = ref(null)
+const callPhase = ref('')   // calling 呼叫中 / connecting 接通中 / connected 通话中
+const callSeconds = ref(0)
+const incoming = ref(null)
+let callPollTimer = null, callClock = null, incomingTimer = null, signalSince = 0
+let pc = null, localStream = null, remoteAudio = null, pendingCandidates = []
+
+const callStatusText = computed(() => {
+  if (!call.value) return ''
+  if (callPhase.value === 'calling') return '正在呼叫…'
+  if (callPhase.value === 'connecting') return '正在接通…'
+  if (callPhase.value === 'connected') {
+    const m = String(Math.floor(callSeconds.value / 60)).padStart(2, '0')
+    const sec = String(callSeconds.value % 60).padStart(2, '0')
+    return `通话中 ${m}:${sec}`
+  }
+  return '语音通话'
+})
+
+async function ensureLocalAudio() {
+  if (localStream) return localStream
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('当前浏览器不支持麦克风采集')
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  return localStream
+}
+function createPeer() {
+  if (pc) return pc
+  pc = new RTCPeerConnection({ iceServers: [] })
+  if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
+  pc.onicecandidate = e => { if (e.candidate) sendSignal({ type: 'candidate', candidate: e.candidate }) }
+  pc.ontrack = e => {
+    if (!remoteAudio) {
+      remoteAudio = new Audio()
+      remoteAudio.autoplay = true
+      remoteAudio.style.display = 'none'
+      document.body.appendChild(remoteAudio)
+    }
+    remoteAudio.srcObject = e.streams[0]
+    remoteAudio.play().catch(() => {})
+  }
+  pc.onconnectionstatechange = () => {
+    if (!pc) return
+    if (pc.connectionState === 'connected') {
+      callPhase.value = 'connected'
+      if (!callClock) callClock = setInterval(() => { callSeconds.value++ }, 1000)
+    } else if (pc.connectionState === 'failed') {
+      ElMessage.warning('语音连接失败，请检查网络后重试')
+      hangupCall()
+    }
+  }
+  return pc
+}
+async function sendSignal(obj) {
+  if (!call.value) return
+  try { await api.post(`/chat/calls/${call.value.id}/signals`, { payload: JSON.stringify(obj) }, { silent: true }) } catch (e) {}
+}
+async function flushCandidates() {
+  if (!pc) return
+  for (const c of pendingCandidates) { try { await pc.addIceCandidate(c) } catch (e) {} }
+  pendingCandidates = []
+}
+async function handleSignal(sig) {
+  if (sig.type === 'offer') {
+    if (!pc) { await ensureLocalAudio(); createPeer() }
+    await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp))
+    await flushCandidates()
+    const ans = await pc.createAnswer()
+    await pc.setLocalDescription(ans)
+    await sendSignal({ type: 'answer', sdp: pc.localDescription })
+  } else if (sig.type === 'answer') {
+    if (!pc) return
+    await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp))
+    await flushCandidates()
+  } else if (sig.type === 'candidate') {
+    if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+      try { await pc.addIceCandidate(sig.candidate) } catch (e) {}
+    } else {
+      pendingCandidates.push(sig.candidate)
+    }
+  }
+}
+async function callerStartRtc() {
+  if (pc) return
+  try { await ensureLocalAudio() } catch (e) {}
+  createPeer()
+  const offer = await pc.createOffer()
+  await pc.setLocalDescription(offer)
+  await sendSignal({ type: 'offer', sdp: pc.localDescription })
+}
+function stopCallPolling() {
+  if (callPollTimer) { clearInterval(callPollTimer); callPollTimer = null }
+  if (callClock) { clearInterval(callClock); callClock = null }
+}
+function releaseMedia() {
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null }
+}
+function releaseCall() {
+  stopCallPolling()
+  if (pc) { try { pc.close() } catch (e) {} pc = null }
+  releaseMedia()
+  if (remoteAudio) { try { remoteAudio.pause() } catch (e) {} remoteAudio.srcObject = null; remoteAudio.remove(); remoteAudio = null }
+  pendingCandidates = []
+  call.value = null; callPhase.value = ''; callSeconds.value = 0; signalSince = 0
+}
+function finishCall(msg) {
+  releaseCall()
+  if (msg) ElMessage.info(msg)
+}
+const END_STATUS = ['REJECTED', 'ENDED', 'CANCELED', 'MISSED']
+async function pollCall() {
+  const cur = call.value
+  if (!cur) return
+  try {
+    const n = await api.get(`/chat/calls/${cur.id}`, { silent: true })
+    if (!call.value || call.value.id !== cur.id) return
+    call.value = n
+    if (n.status === 'ACCEPTED') {
+      if (callPhase.value === 'calling') callPhase.value = 'connecting'
+      if (n.isCaller && !pc) { callPhase.value = 'connecting'; await callerStartRtc() }
+    } else if (END_STATUS.includes(n.status)) {
+      const msg = n.status === 'REJECTED' ? '对方已拒绝通话' : n.status === 'MISSED' ? '对方无人接听' : (n.status === 'CANCELED' ? '对方已取消通话' : '通话已结束')
+      finishCall(msg)
+      return
+    }
+    const sigs = await api.get(`/chat/calls/${n.id}/signals`, { params: { afterId: signalSince }, silent: true })
+    for (const s of sigs || []) {
+      signalSince = Math.max(signalSince, s.id)
+      if (s.own) continue
+      try { await handleSignal(JSON.parse(s.payload)) } catch (e) {}
+    }
+  } catch (e) {}
+}
+function startCallPolling() {
+  stopCallPolling()
+  callPollTimer = setInterval(pollCall, 1000)
+}
+async function startCall() {
+  if (call.value || incoming.value || detail.value?.source !== 'chat') return
+  if (!('RTCPeerConnection' in window)) return ElMessage.warning('当前浏览器不支持语音通话')
+  try { await ensureLocalAudio() } catch (e) { return ElMessage.error('无法使用麦克风，请检查浏览器权限或录音设备') }
+  try {
+    const c = await api.post('/chat/calls', { conversationId: detail.value.id })
+    signalSince = 0
+    call.value = c
+    callPhase.value = 'calling'
+    startCallPolling()
+  } catch (e) { releaseMedia() }
+}
+async function hangupCall() {
+  const c = call.value
+  if (!c) return
+  stopCallPolling()
+  try { await api.post(`/chat/calls/${c.id}/end`, {}, { silent: true }) } catch (e) {}
+  releaseCall()
+}
+async function pollIncoming() {
+  if (call.value || incoming.value || document.hidden) return
+  try {
+    const list = await api.get('/chat/calls/incoming', { silent: true })
+    if (Array.isArray(list) && list.length && !call.value && !incoming.value) incoming.value = list[0]
+  } catch (e) {}
+}
+async function acceptIncoming() {
+  const inc = incoming.value
+  if (!inc) return
+  try { await ensureLocalAudio() } catch (e) { return ElMessage.error('无法使用麦克风，请检查浏览器权限或录音设备') }
+  try {
+    const c = await api.post(`/chat/calls/${inc.id}/accept`)
+    incoming.value = null
+    if (detail.value?.source !== 'chat' || detail.value?.id !== c.conversationId) {
+      try {
+        const d = await api.get(`/chat/conversations/${c.conversationId}`)
+        d.source = 'chat'
+        d.category = d.type === 'INTERNAL' ? 'internal' : 'service'
+        detail.value = d
+        activeKey.value = 'chat-' + c.conversationId
+      } catch (e) {}
+    }
+    signalSince = 0
+    call.value = c
+    callPhase.value = 'connecting'
+    createPeer()
+    startCallPolling()
+  } catch (e) { releaseMedia() }
+}
+async function rejectIncoming() {
+  const inc = incoming.value
+  if (!inc) return
+  incoming.value = null
+  try { await api.post(`/chat/calls/${inc.id}/reject`, {}, { silent: true }) } catch (e) {}
+}
+
 onMounted(async () => {
   detailTimer = setInterval(pollDetail, 4000)
   listTimer = setInterval(pollChats, 5000)
+  incomingTimer = setInterval(pollIncoming, 2000)
   await loadAll()
   if (isCustomer.value && route.query.service) {
     await startServiceChat()
@@ -409,6 +629,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (detailTimer) clearInterval(detailTimer)
   if (listTimer) clearInterval(listTimer)
+  if (incomingTimer) clearInterval(incomingTimer)
+  if (call.value) hangupCall()
+  releaseCall()
 })
 </script>
 
@@ -454,6 +677,9 @@ onBeforeUnmount(() => {
 .detail-back { display: none; background: #eef7f5; color: #14524c; border: 1px solid #d9eae7; border-radius: 14px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; flex: none; }
 .detail-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .detail-title b { font-size: 15px; color: #123f3a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-btn { margin-left: auto; flex: none; background: #e8f4f1; color: #14524c; border: 1px solid #bfded8; border-radius: 16px; padding: 6px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.call-btn:hover { background: #d8ede8; }
+.call-btn:disabled { opacity: .5; cursor: not-allowed; }
 .thread { flex: 1; overflow-y: auto; padding: 14px 16px 8px; background: linear-gradient(180deg, #f4faf9 0%, #fbfdfd 100%); }
 .day-sep { text-align: center; font-size: 11.5px; color: #93a19e; margin: 6px 0 12px; }
 .bubble-row { display: flex; gap: 9px; margin-bottom: 14px; align-items: flex-start; }
@@ -483,6 +709,23 @@ onBeforeUnmount(() => {
 .chat-input .el-textarea { flex: 1; }
 .chat-input .el-textarea__inner { border-radius: 12px; font-size: 13.5px; line-height: 1.6; padding: 8px 12px; }
 .chat-input .el-button { flex: none; height: 36px; }
+.call-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: #f0f9f6; border-top: 1px solid #d9ece7; }
+.call-bar.connected { background: #e6f6ef; }
+.call-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.call-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #2f9a86; animation: callPulse 1.2s ease-in-out infinite; }
+.call-bar.connected .call-dot { animation: none; background: #1f9d55; }
+@keyframes callPulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.1); } }
+.call-peer { font-size: 13.5px; font-weight: 700; color: #12433d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-sub { font-size: 11.5px; color: #6b7d79; margin-top: 2px; }
+
+.incoming-mask { position: fixed; inset: 0; z-index: 3000; background: rgba(10, 34, 31, .45); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.incoming-card { width: 100%; max-width: 330px; background: #fff; border-radius: 18px; padding: 26px 22px 20px; text-align: center; box-shadow: 0 18px 48px rgba(8, 40, 36, .28); animation: incomingIn .18s ease-out; }
+@keyframes incomingIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+.incoming-avatar { width: 58px; height: 58px; margin: 0 auto 12px; border-radius: 50%; background: #14524c; color: #fff; font-size: 22px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.incoming-title { font-size: 16px; font-weight: 700; color: #123f3a; line-height: 1.5; }
+.incoming-sub { font-size: 12px; color: #84938f; margin-top: 6px; }
+.incoming-actions { display: flex; gap: 12px; justify-content: center; margin-top: 20px; }
+.incoming-actions .el-button { min-width: 96px; height: 40px; }
 
 .new-chat-dialog { display: flex; flex-direction: column; gap: 12px; }
 .new-chat-dialog .muted { font-size: 12px; line-height: 1.6; margin: 0; }
@@ -504,5 +747,7 @@ onBeforeUnmount(() => {
   .bubble { max-width: 86%; }
   .chat-main { max-width: 80%; }
   .chat-input { padding: 8px 10px 10px; }
+  .call-btn { padding: 5px 10px; font-size: 12px; }
+  .call-bar { padding: 8px 10px; }
 }
 </style>

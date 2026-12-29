@@ -50,8 +50,9 @@ java -jar target/tea-room-backend-1.0.0.jar
 | 角色 | 账号 | 说明 |
 | --- | --- | --- |
 | 店长 | `manager` | 可维护包厢、价格规则、会员充值、发券、店长减免、查看统计与操作日志、触发提醒检查 |
-| 店员 | `clerk` | 核销、续时、改约、换厢、结算、存茶登记与取用/盘点 |
-| 顾客 | `13800000001`（张小明，九折，储值 500 + 赠送 50） | 手机端订厢、支付、改约、核销、续时、结账、**自助充值**、**自助寄存茶叶**、查账单/优惠券/存茶/消息会话 |
+| 店员 | `clerk` | 核销、续时、改约、换厢、结算、存茶登记与取用/盘点，也可接待客服会话 |
+| 客服 | `kefu`（客服小林） | 登录后直接进入消息中心：接待顾客咨询、接听/回拨语音通话、联系顾客与店员 |
+| 顾客 | `13800000001`（张小明，九折，储值 500 + 赠送 50） | 手机端订厢、支付、改约、核销、续时、结账、**自助充值**、**自助寄存茶叶**、查账单/优惠券/存茶/消息会话、**联系客服（文字 + 语音通话）** |
 | 顾客 | `13800000002`（李小红，无折扣、无余额） | 用于演示余额不足通知 / 在线支付 |
 
 ### 从源码重新构建（可选）
@@ -72,7 +73,8 @@ npm run build
 
 | 模块 | 完成情况 |
 | --- | --- |
-| 登录与权限 | 员工账号 / 会员手机号登录，Token 鉴权，店长 / 店员 / 顾客三类角色；顾客数据按本人隔离，价格、包厢、发券、店长减免、日志查询等按角色限制 |
+| 登录与权限 | 员工账号 / 会员手机号登录，Token 鉴权，员工分为**店长 / 店员 / 客服**三类（`STORE_MANAGER` / `CLERK` / `CUSTOMER_SERVICE`），顾客为独立角色；顾客数据按本人隔离，价格、包厢、发券、店长减免、日志查询、员工管理按角色限制；客服账号登录后直达消息中心 |
+| 员工管理（仅店长） | “员工管理”标签页展示全部员工（登录账号、姓名、类别标签、手机号、状态），可**新增员工**（类别可选店员 / 客服 / 店长，初始密码默认 123456）与**启用 / 停用**（不能停用自己，停用后无法登录）；新增与启停写入操作日志 |
 | 包厢管理 | 包厢档案增改、启用/维护状态、实时占用状态卡片；按星期类型与闲时/忙时配置分时单价、包段价、阶梯加收、起步价、最低消费 |
 | 订厢、改约与核销 | 可订包厢查询（30 分钟槽位）、试算（**同时给出分时价与包段价，标出“更省”并默认选中更省的一种**，顾客端与管理台新建订厢一致，可手动切换）、创建订厢单、在线支付（模拟）/余额支付；**改约**（换时段/换包厢，重新计价、多退少补，金额增加需补差支付）、按距离开场时间分档退款、取消释放时段、核销开台；**待支付超时自动取消并释放时段**（默认 15 分钟，可配置）；**迟到爽约**由定时任务自动标记、释放时段并累计会员爽约次数 |
 | 占位锁（Redis） | 下单、续时、改约、换厢前按包厢加 Redis 分布式锁（`SET NX EX` + Lua 校验释放，多包厢按编号排序加锁）；`t_booking_slot` 唯一约束继续兜底 |
@@ -81,7 +83,8 @@ npm run build
 | 会员、储值与优惠券 | 会员档案、充值本金 + 赠送金额（有效期）、先扣赠送再扣本金、余额不足拦截并通知；**顾客自助充值**（充值档位充 200 送 20 / 500 送 50 / 1000 送 120 / 2000 送 300 及自定义金额，赠送金额由服务端按档位计算，有效期 12 个月）；**优惠券**发放、列表、有效期校验、门槛校验、结算核销（满减 / 折扣），一券只能使用一次；**店长人工减免**（仅店长、需填写原因、不得超折后应付） |
 | 存茶台账 | 寄存登记、自动罐号、剩余量自动扣减、按克取用（超量拦截）、取用流水、临期 / 过期提醒；**顾客可自助寄存茶叶**（在线填写茶名、品类、重量、寄存日期、保质期，提交后自动分配罐号并生成到期日与消息通知）；**续存、取回、报损、盘点**（盘点按账面与实盘差异生成调整流水，剩余量恒等于入库减累计取用/调整） |
 | 消息通知与会话中心 | 站内消息：订厢成功、支付成功、取消退款、**改约成功**、开台、续时、换厢、结算完成、**爽约提醒**、**待支付超时自动取消**、**预订功能受限**、充值到账、储值余额不足、存茶登记、存茶临期/过期；定时任务：**待支付超时自动取消**、开场前 30 分钟提醒、释放前 15 分钟提醒（顾客+店员）、超时自动标记并提醒、存茶临期提醒、**迟到爽约自动处理与信用限制**；消息按业务对象聚合为**会话**（同一订厢单的订厢→支付→开台→续时→结算消息归为一个会话，存茶按罐、账户按会员），顶栏“消息”进入消息中心：桌面端左列表右详情、移动端列表→会话详情页（按日分隔的对话气泡、打开即已读、按会话类型提供“查看我的订厢单 / 查看我的存茶 / 去充值 / 前往运营台处理”等跳转）；运营台可“立即检查提醒” |
-| 客服会话（顾客 ↔ 客服 / 员工 ↔ 员工） | 顾客端顶栏提供“联系客服”，消息中心空状态也有入口：进入自己专属的客服会话，可直接发文字消息，客服回复会出现在同一对话中（气泡区分“我”与“客服 · 姓名”），未读计入消息铃铛角标；员工作为客服在消息中心“客服会话”中查看并回复全部顾客会话（显示顾客昵称与手机号、未读红点）；员工可点“＋ 发起会话”选择**顾客**（主动联系，进入该顾客的客服会话）或**店员**（同事会话，仅双方可见）；发送支持 Enter 发送 / Shift+Enter 换行，打开会话即已读，对话 4 秒、会话列表 5 秒自动刷新；越权访问他人会话返回 403 |
+| 客服会话（顾客 ↔ 客服 / 员工 ↔ 员工） | 顾客端顶栏提供“联系客服”，消息中心空状态也有入口：进入自己专属的客服会话，可直接发文字消息，客服回复会出现在同一对话中（气泡区分“我”与“客服 · 姓名”），未读计入消息铃铛角标；**客服（`CUSTOMER_SERVICE`）**与店长/店员均可在消息中心“客服会话”中查看并回复顾客会话（显示顾客昵称与手机号、未读红点）；员工可点“＋ 发起会话”选择**顾客**（主动联系，进入该顾客的客服会话）或**店员**（同事会话，仅双方可见）；发送支持 Enter 发送 / Shift+Enter 换行，打开会话即已读，对话 4 秒、会话列表 5 秒自动刷新；越权访问他人会话返回 403 |
+| 语音通话（WebRTC） | 客服会话与同事会话均支持**语音通话**：点击会话右上角“语音通话”发起呼叫（浏览器麦克风授权），对方在消息中心收到来电弹窗（接听 / 拒绝，45 秒无人接听自动标记未接），接听后双方通过 **WebRTC 点对点**传输语音（服务端仅中转 offer / answer / ICE candidate 信令，不经过音频流）；通话条显示“正在呼叫 / 正在接通 / 通话中 计时”，可取消呼叫或挂断，对方拒接、取消、挂断均有提示；同一会话同时只允许一路通话，顾客来电可由任一员工接听（先接先得），员工打给顾客只响给该顾客，同事之间只响给被叫方 |
 | 操作日志 | 包厢与价格规则变更、充值、发券、改约、取消、人工减免、结算、存茶续存/取回/报损/盘点等写入 `t_operation_log`；店长可在统计报表页查看最近 30 条、接口 `GET /api/logs` |
 | 营业统计 | 营收、订单数、客单价、储值消耗、复购率、每日营收、包厢利用率、分时段热度，ECharts 图表 |
 | 运营规则与会员信用 | 新增 `t_sys_config`，9 项规则可在“包厢与价格 → 运营规则”由店长修改并立即生效：待支付超时分钟数、全额/半额退款提前小时数、半额档退款比例、开场前提醒分钟、释放前提醒分钟、迟到保留分钟、爽约限制次数（0 为不限）、限制预订天数；会员累计爽约达到限制次数后自动禁止预订 N 天（`t_member.no_show_count`、`blacklist_until`），店长可“解除限制”并清零爽约次数；规则修改、自动取消、自动爽约与解除限制均写入操作日志 |
@@ -100,7 +103,7 @@ python scripts/concurrency_test.py --threads 50
 ## 仍未完成或简化处理的部分
 
 - **真实在线支付**：在线支付为模拟支付成功，不接微信/支付宝真实通道；退款在储值支付时退回储值账户，在线支付时仅记录退款金额（演示环境无真实资金流）。
-- **客服即时通讯**：客服会话为站内文字对话（4~5 秒轮询刷新），未接入 WebSocket 长连接与图片、语音、文件、快捷话术等富媒体能力；客服由门店员工（店长 / 店员）共同承担，未单独拆分“客服”角色与排班。
+- **即时通讯与语音通话**：文字消息与通话信令均采用 1~5 秒轮询刷新，未引入 WebSocket 长连接；语音为浏览器 WebRTC 点对点通话（仅音频，单聊），需双方都在消息中心页面且浏览器允许使用麦克风，未接入 TURN 中继（跨 NAT/公网复杂网络可能无法直连，本机与局域网可用），未支持视频、通话录音、群呼与通话记录列表；图片、文件、快捷话术等富媒体消息未支持。
 - **短信 / 公众号通知**：通知渠道目前仅站内消息（`t_notification` 表），短信、微信模板消息未接入；消息生成与渠道无关，后续可在 `NotificationService` 中按渠道分发。
 - **多门店 / 加盟管控**：系统面向单店与小型连锁，未做多门店数据隔离与总部管控。
 - **智能门锁 / 电控联动**：无硬件设备，未实现扫码开门与自动断电；已在接口需求中作预留。
@@ -119,11 +122,13 @@ python scripts/concurrency_test.py --threads 50
 - `GET/PUT /api/config`（运营规则列表 / 修改，仅店长可改）
 - `GET /api/stats/overview?from=&to=`、`GET /api/logs?limit=30`（店长）
 - `GET /api/notifications/conversations`（会话列表）、`GET /api/notifications/conversation?bizType=&bizId=`（会话详情，打开即标已读）、`GET /api/notifications`、`GET /api/notifications/unread-count`（系统通知未读 + 客服会话未读）、`POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`、`POST /api/notifications/run-tasks`（员工触发一轮检查，返回待支付超时取消/开场提醒/释放提醒/超时/存茶临期/爽约数量）
+- `GET /api/staff`、`POST /api/staff`、`PUT /api/staff/{id}/status`（仅店长：员工列表 / 新增员工 / 启用停用）
+- `POST /api/chat/calls`（发起语音呼叫 `{conversationId}`）、`GET /api/chat/calls/incoming`（当前用户的响铃来电）、`GET /api/chat/calls/{id}`（通话状态）、`POST /api/chat/calls/{id}/accept`（接听）、`POST /api/chat/calls/{id}/reject`（拒绝）、`POST /api/chat/calls/{id}/end`（取消/挂断）、`GET /api/chat/calls/{id}/signals?afterId=`、`POST /api/chat/calls/{id}/signals`（WebRTC 信令收发 `{payload}`）
 - `GET /api/chat/conversations`（客服/同事会话列表，含未读数）、`POST /api/chat/service`（顾客进入自己的客服会话，不存在则创建）、`POST /api/chat/conversations`（员工发起会话：`{type:"SERVICE",memberId}` 联系顾客 / `{type:"INTERNAL",staffId}` 联系店员）、`GET /api/chat/conversations/{id}`（对话详情，打开即标已读）、`POST /api/chat/conversations/{id}/messages`（发送文字消息）、`POST /api/chat/read-all`、`GET /api/chat/contacts`（员工可选顾客与店员列表）
 
 ## 数据库表
 
-共 21 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`、`t_coupon`、`t_sys_config`、`t_chat_conversation`、`t_chat_message`、`t_chat_read`（后三张为客服会话：会话、消息、已读游标；`t_chat_conversation.member_id` 唯一键保证每位会员一条客服会话，`staff_low_id + staff_high_id` 唯一键保证两位员工之间只有一条同事会话；启动时 `schema.sql` 自动建表，旧库无需手工迁移）。字段与需求文档 7.1 节的数据表设计一致，其中：`t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount`；`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount`；`t_bill` 补充了 `adjust_reason`、`adjust_by`；`t_notification` 补充了 `biz_type`、`biz_id`（会话归属对象，用于消息按订厢单/存茶罐/账户聚合，旧库需执行 `ALTER TABLE t_notification ADD COLUMN biz_type VARCHAR(20) NULL, ADD COLUMN biz_id BIGINT NULL, ADD KEY idx_notify_biz (biz_type, biz_id);`）；`t_member` 补充了 `no_show_count`、`blacklist_until`（旧库需执行 `ALTER TABLE t_member ADD COLUMN no_show_count INT NOT NULL DEFAULT 0, ADD COLUMN blacklist_until DATETIME NULL;`）；`t_sys_config` 为运营规则配置表，启动时自动建表并写入默认值（`INSERT IGNORE`，不会覆盖已修改的值）。
+共 23 张表：`t_member`、`t_staff`、`t_room`、`t_price_rule`、`t_package_rule`、`t_booking`、`t_booking_slot`、`t_usage_session`、`t_session_event`、`t_bill`、`t_billing_segment`、`t_wallet_transaction`、`t_tea_storage`、`t_tea_usage`、`t_operation_log`、`t_notification`、`t_coupon`、`t_sys_config`、`t_chat_conversation`、`t_chat_message`、`t_chat_read`、`t_chat_call`、`t_chat_signal`（后五张为客服会话与语音通话：会话、消息、已读游标、通话记录、WebRTC 信令；`t_chat_conversation.member_id` 唯一键保证每位会员一条客服会话，`staff_low_id + staff_high_id` 唯一键保证两位员工之间只有一条同事会话；`t_staff.role` 新增 `CUSTOMER_SERVICE` 客服类别，`data.sql` 以 `INSERT IGNORE` 追加演示客服账号 `kefu`；启动时 `schema.sql` 自动建表，旧库无需手工迁移）。字段与需求文档 7.1 节的数据表设计一致，其中：`t_usage_session` 为支持换厢结转补充了 `billing_start_time`、`transfer_minutes`、`transfer_amount`；`t_booking` 补充了 `use_package`、`paid_amount`、`pay_method`、`refund_amount`；`t_bill` 补充了 `adjust_reason`、`adjust_by`；`t_notification` 补充了 `biz_type`、`biz_id`（会话归属对象，用于消息按订厢单/存茶罐/账户聚合，旧库需执行 `ALTER TABLE t_notification ADD COLUMN biz_type VARCHAR(20) NULL, ADD COLUMN biz_id BIGINT NULL, ADD KEY idx_notify_biz (biz_type, biz_id);`）；`t_member` 补充了 `no_show_count`、`blacklist_until`（旧库需执行 `ALTER TABLE t_member ADD COLUMN no_show_count INT NOT NULL DEFAULT 0, ADD COLUMN blacklist_until DATETIME NULL;`）；`t_sys_config` 为运营规则配置表，启动时自动建表并写入默认值（`INSERT IGNORE`，不会覆盖已修改的值）。
 
 ## 参考文档
 

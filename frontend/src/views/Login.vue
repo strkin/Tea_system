@@ -49,8 +49,9 @@ async function doLogin() {
     localStorage.setItem('tea_role', data.role)
     localStorage.setItem('tea_name', data.name)
     localStorage.setItem('tea_member_id', data.memberId || '')
+    localStorage.setItem('tea_user_id', data.userId || '')
     ElMessage.success('欢迎，' + data.name)
-    router.push(data.role === 'CUSTOMER' ? '/customer' : '/admin')
+    router.push(data.role === 'CUSTOMER' ? '/customer' : data.role === 'CUSTOMER_SERVICE' ? '/admin/messages' : '/admin')
   } finally {
     loading.value = false
   }

@@ -326,3 +326,30 @@ CREATE TABLE IF NOT EXISTS t_chat_read (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_chat_read (conversation_id, reader_type, reader_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话已读游标表';
+
+CREATE TABLE IF NOT EXISTS t_chat_call (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  conversation_id BIGINT NOT NULL,
+  caller_type VARCHAR(10) NOT NULL COMMENT 'MEMBER / STAFF',
+  caller_id BIGINT NOT NULL,
+  caller_name VARCHAR(50) NOT NULL,
+  callee_type VARCHAR(10) NULL COMMENT '接听方类型 MEMBER / STAFF；广播呼叫时为空，接听后写入',
+  callee_id BIGINT NULL,
+  callee_name VARCHAR(50) NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'RINGING' COMMENT 'RINGING 响铃 / ACCEPTED 已接听 / REJECTED 已拒绝 / ENDED 已挂断 / CANCELED 主叫取消 / MISSED 未接',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  accepted_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  KEY idx_call_conv (conversation_id, status),
+  KEY idx_call_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='语音通话记录表';
+
+CREATE TABLE IF NOT EXISTS t_chat_signal (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  call_id BIGINT NOT NULL,
+  sender_type VARCHAR(10) NOT NULL,
+  sender_id BIGINT NOT NULL,
+  payload TEXT NOT NULL COMMENT 'WebRTC 信令 JSON（offer / answer / candidate）',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_signal_call (call_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='语音通话信令表';

@@ -316,6 +316,40 @@
             </el-table>
           </div>
         </el-tab-pane>
+
+        <el-tab-pane v-if="canManage" label="员工管理" name="staff">
+          <div class="card">
+            <div class="card-title">员工账号
+              <span class="flex">
+                <el-button size="small" type="primary" style="background:#14524c" @click="openStaffDialog">＋ 新增员工</el-button>
+                <el-button size="small" @click="loadStaff">刷新</el-button>
+              </span>
+            </div>
+            <p class="muted" style="margin-top:-4px">员工分为店长、店员、客服三类：店长可管理包厢价格、运营规则与员工；客服登录后直接进入消息中心，接待顾客咨询、接听语音来电。</p>
+            <el-table :data="staffList" size="small" border empty-text="暂无员工">
+              <el-table-column label="登录账号" prop="username" width="130" />
+              <el-table-column label="姓名" prop="staffName" width="140" />
+              <el-table-column label="类别" width="100">
+                <template #default="{ row }">
+                  <el-tag size="small" round :type="roleTag(row.role)">{{ roleLabel(row.role) }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="手机号" prop="phone" width="140" />
+              <el-table-column label="状态" width="90">
+                <template #default="{ row }">
+                  <el-tag size="small" round :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '停用' }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" min-width="120">
+                <template #default="{ row }">
+                  <el-button v-if="row.id !== currentStaffId" size="small" round :type="row.status === 1 ? 'danger' : 'success'" plain @click="toggleStaff(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
+                  <span v-else class="muted">当前账号</span>
+                </template>
+              </el-table-column>
+            </el-table>
+            <p class="muted mt8">演示账号：店长 manager / 店员 clerk / 客服 kefu，初始密码均为 123456。</p>
+          </div>
+        </el-tab-pane>
       </el-tabs>
     </div>
 
@@ -620,6 +654,28 @@
       </template>
     </el-dialog>
 
+    <!-- 新增员工 -->
+    <el-dialog v-model="staffVisible" title="新增员工" width="460px">
+      <el-form label-width="88px">
+        <el-form-item label="员工类别">
+          <el-radio-group v-model="staffForm.role">
+            <el-radio-button value="CLERK">店员</el-radio-button>
+            <el-radio-button value="CUSTOMER_SERVICE">客服</el-radio-button>
+            <el-radio-button value="STORE_MANAGER">店长</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="登录账号"><el-input v-model="staffForm.username" placeholder="3~30 位字母、数字或下划线" /></el-form-item>
+        <el-form-item label="员工姓名"><el-input v-model="staffForm.staffName" placeholder="如：客服小林" /></el-form-item>
+        <el-form-item label="手机号"><el-input v-model="staffForm.phone" placeholder="选填" /></el-form-item>
+        <el-form-item label="初始密码"><el-input v-model="staffForm.password" placeholder="默认 123456（6~20 位）" /></el-form-item>
+      </el-form>
+      <p class="muted">客服账号登录后会直接进入消息中心，可接待顾客咨询、接听语音来电，并与顾客/店员发起会话。</p>
+      <template #footer>
+        <el-button @click="staffVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="saveStaff">保存</el-button>
+      </template>
+    </el-dialog>
+
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
@@ -639,11 +695,16 @@ const router = useRouter()
 const route = useRoute()
 const userName = localStorage.getItem('tea_name') || ''
 const role = localStorage.getItem('tea_role') || ''
-const roleName = role === 'STORE_MANAGER' ? '店长' : '店员'
+const roleName = role === 'STORE_MANAGER' ? '店长' : role === 'CUSTOMER_SERVICE' ? '客服' : '店员'
 const canManage = role === 'STORE_MANAGER'
+const currentStaffId = Number(localStorage.getItem('tea_user_id') || 0)
+const roleLabel = r => ({ STORE_MANAGER: '店长', CLERK: '店员', CUSTOMER_SERVICE: '客服' }[r] || r)
+const roleTag = r => ({ STORE_MANAGER: 'warning', CLERK: 'info', CUSTOMER_SERVICE: 'success' }[r] || 'info')
 
-const tab = ref(['ops', 'rooms', 'members', 'tea', 'stats'].includes(String(route.query.tab)) ? String(route.query.tab) : 'ops')
+const initTab = String(route.query.tab || 'ops')
+const tab = ref(['ops', 'rooms', 'members', 'tea', 'stats', 'staff'].includes(initTab) && (initTab !== 'staff' || canManage) ? initTab : 'ops')
 const rooms = ref([]), members = ref([]), bookings = ref([]), sessions = ref([]), bills = ref([]), teaList = ref([])
+const staffList = ref([]), staffVisible = ref(false)
 const configs = ref([])
 const nowStr = (offset = 0) => {
   const d = new Date(Date.now() + offset * 60000)
@@ -663,6 +724,7 @@ async function loadBase() {
 loadBase()
 if (tab.value === 'stats') nextTick(loadStats)
 if (tab.value === 'rooms' && canManage) loadConfigs()
+if (tab.value === 'staff' && canManage) loadStaff()
 
 const opsSummary = computed(() => {
   const d = new Date(); const p = n => String(n).padStart(2, '0')
@@ -708,6 +770,32 @@ function onTabChange(name) {
   if (name === 'stats') nextTick(loadStats)
   else if (name === 'ops') loadBase()
   else if (name === 'rooms' && canManage) loadConfigs()
+  else if (name === 'staff' && canManage) loadStaff()
+}
+
+// ---- 员工管理（店长） ----
+const staffForm = reactive({ username: '', staffName: '', phone: '', role: 'CUSTOMER_SERVICE', password: '' })
+async function loadStaff() {
+  try { staffList.value = await api.get('/staff') } catch (e) { staffList.value = [] }
+}
+function openStaffDialog() {
+  staffForm.username = ''; staffForm.staffName = ''; staffForm.phone = ''; staffForm.role = 'CUSTOMER_SERVICE'; staffForm.password = ''
+  staffVisible.value = true
+}
+async function saveStaff() {
+  if (!staffForm.username.trim() || !staffForm.staffName.trim()) return ElMessage.warning('请填写登录账号与员工姓名')
+  const body = { ...staffForm, password: staffForm.password.trim() || undefined }
+  await api.post('/staff', body)
+  ElMessage.success('员工已新增')
+  staffVisible.value = false
+  await loadStaff()
+}
+async function toggleStaff(row) {
+  const next = row.status === 1 ? 0 : 1
+  await ElMessageBox.confirm(`确认${next === 1 ? '启用' : '停用'}员工「${row.staffName}」？${next === 0 ? '停用后该账号将无法登录。' : ''}`, next === 1 ? '启用员工' : '停用员工', { type: 'warning' })
+  await api.put(`/staff/${row.id}/status`, { status: next })
+  ElMessage.success(next === 1 ? '已启用' : '已停用')
+  await loadStaff()
 }
 
 const roomStatus = s => ({ 0: '空闲', 1: '订厢锁定', 2: '在用', 3: '维护中' }[s] || '—')
