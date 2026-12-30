@@ -17,7 +17,7 @@
     <block wx:else>
       <view wx:if="{{!hasMessages}}" class="chat-empty">
         <view class="chat-empty-ico">服</view>
-        <view class="chat-empty-title">在线客服为您服务</view>
+        <view class="chat-empty-title">{{title}}为您服务</view>
         <view class="chat-empty-text">您好，这里是门店客服。订厢、存茶、充值、退款等问题都可以直接告诉我们，客服会尽快回复。</view>
       </view>
 

@@ -385,11 +385,23 @@ public class ChatService {
         return title;
     }
 
+    /** 门店客服电话：取启用中的客服（CUSTOMER_SERVICE）员工手机号，用于顾客端“在线客服（电话）”展示 */
+    private String serviceHotlinePhone() {
+        Staff s = staffMapper.selectOne(new LambdaQueryWrapper<Staff>()
+                .eq(Staff::getRole, "CUSTOMER_SERVICE").eq(Staff::getStatus, 1)
+                .isNotNull(Staff::getPhone).ne(Staff::getPhone, "")
+                .orderByAsc(Staff::getId).last("limit 1"));
+        return s == null || s.getPhone() == null || s.getPhone().isBlank() ? null : s.getPhone().trim();
+    }
+
     /** 会话标题 [0] 与副标题 [1]，按查看者视角不同 */
     private String[] head(ChatConversation c, LoginUser user) {
         if (SERVICE.equals(c.getConvType())) {
             if (user.isCustomer()) {
-                return new String[]{"在线客服", "订厢、存茶、充值、退款等问题都可以咨询"};
+                // 顾客端客服标题追加客服联系电话后缀：在线客服（139xxxxxxxx）
+                String phone = serviceHotlinePhone();
+                String title = phone == null ? "在线客服" : "在线客服（" + phone + "）";
+                return new String[]{title, "订厢、存茶、充值、退款等问题都可以咨询"};
             }
             Member m = c.getMemberId() == null ? null : memberMapper.selectById(c.getMemberId());
             if (m != null) return new String[]{m.getNickname() + "（" + m.getPhone() + "）", "顾客咨询"};
