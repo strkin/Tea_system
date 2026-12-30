@@ -311,6 +311,98 @@
           </div>
         </el-tab-pane>
 
+        <!-- ================= 店内茶品 ================= -->
+        <el-tab-pane label="店内茶品" name="teaStore">
+          <div class="card">
+            <div class="card-title">店内茶品库存
+              <span class="flex">
+                <span class="muted" style="font-weight:400">共 {{ storeItemPager.total }} 种</span>
+                <el-button size="small" type="primary" style="background:#14524c" @click="openTeaItem()">＋ 新增茶品</el-button>
+                <el-button size="small" @click="loadStoreAll">刷新</el-button>
+              </span>
+            </div>
+            <p class="muted" style="margin-top:-4px">店内自营茶叶的实时库存（克）与每份规格，顾客端“选茶”页同步可见；入库、盘点、报损与售出均记录库存流水。</p>
+            <el-table :data="storeItemPager.rows" size="small" border empty-text="暂无店内茶品">
+              <el-table-column label="编号" prop="teaCode" width="76" />
+              <el-table-column label="茶品" prop="teaName" width="120" />
+              <el-table-column label="品类" prop="category" width="80" />
+              <el-table-column label="每份价格" width="90" align="right">
+                <template #default="{ row }">￥{{ Number(row.price).toFixed(2) }}</template>
+              </el-table-column>
+              <el-table-column label="每份克数" width="86" align="right">
+                <template #default="{ row }">{{ Number(row.servingGrams) }} g</template>
+              </el-table-column>
+              <el-table-column label="店内库存" width="96" align="right">
+                <template #default="{ row }"><b>{{ Number(row.stockGrams).toFixed(0) }}</b> 克</template>
+              </el-table-column>
+              <el-table-column label="可售份数" prop="servings" width="84" align="right" />
+              <el-table-column label="库存状态" width="96">
+                <template #default="{ row }">
+                  <el-tag size="small" round :type="row.stockStatus === 'SOLD_OUT' ? 'danger' : row.stockStatus === 'LOW' ? 'warning' : 'success'">{{ row.stockStatus === 'SOLD_OUT' ? '已售罄' : row.stockStatus === 'LOW' ? '库存紧张' : '充足' }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="上架" width="74">
+                <template #default="{ row }"><el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '上架' : '下架' }}</el-tag></template>
+              </el-table-column>
+              <el-table-column label="操作" min-width="300">
+                <template #default="{ row }">
+                  <el-button size="small" type="primary" @click="openStockIn(row)">入库</el-button>
+                  <el-button size="small" @click="openStockInventory(row)">盘点</el-button>
+                  <el-button size="small" @click="openStoreLoss(row)">报损</el-button>
+                  <el-button size="small" @click="openTeaItem(row)">编辑</el-button>
+                  <el-button size="small" plain :type="row.status === 1 ? 'warning' : 'success'" @click="toggleTeaItem(row)">{{ row.status === 1 ? '下架' : '上架' }}</el-button>
+                  <el-button size="small" link type="primary" @click="openStockLogs(row)">流水</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+            <AppPager v-model:page="storeItemPager.page" v-model:size="storeItemPager.size" :total="storeItemPager.total" />
+          </div>
+          <div class="card">
+            <div class="card-title">自助选茶订单
+              <span class="flex">
+                <el-select v-model="storeOrderFilter" size="small" style="width:118px" @change="storeOrderPager.page = 1">
+                  <el-option label="全部状态" value="" />
+                  <el-option label="待出茶" :value="1" />
+                  <el-option label="已出茶" :value="2" />
+                  <el-option label="已取消" :value="3" />
+                </el-select>
+                <span class="muted" style="font-weight:400">共 {{ storeOrderPager.total }} 单</span>
+                <el-button size="small" @click="loadStoreOrders">刷新</el-button>
+              </span>
+            </div>
+            <el-table :data="storeOrderPager.rows" size="small" border empty-text="暂无选茶订单">
+              <el-table-column label="订单号" prop="orderNo" min-width="150" />
+              <el-table-column label="会员" width="140">
+                <template #default="{ row }">{{ row.memberName }}<span class="muted"> {{ row.memberPhone }}</span></template>
+              </el-table-column>
+              <el-table-column label="茶品" min-width="150">
+                <template #default="{ row }">{{ row.itemName }} × {{ row.qty }} 份 <span class="muted">({{ Number(row.grams).toFixed(0) }} 克)</span></template>
+              </el-table-column>
+              <el-table-column label="金额" width="84" align="right">
+                <template #default="{ row }">￥{{ Number(row.totalAmount).toFixed(2) }}</template>
+              </el-table-column>
+              <el-table-column label="支付" width="76">
+                <template #default="{ row }">{{ row.payMethod === 2 ? '余额' : '在线' }}</template>
+              </el-table-column>
+              <el-table-column label="去向" width="104">
+                <template #default="{ row }">{{ row.roomName ? '送至 ' + row.roomName : '到店自取' }}</template>
+              </el-table-column>
+              <el-table-column label="下单时间" prop="createdAt" width="150" />
+              <el-table-column label="状态" width="84">
+                <template #default="{ row }"><el-tag size="small" round :type="({ 1: 'warning', 2: 'success', 3: 'info' }[row.status] || 'info')">{{ ({ 1: '待出茶', 2: '已出茶', 3: '已取消' }[row.status] || '—') }}</el-tag></template>
+              </el-table-column>
+              <el-table-column label="操作" min-width="150">
+                <template #default="{ row }">
+                  <el-button v-if="row.status === 1" size="small" type="success" @click="serveStoreOrder(row)">出茶</el-button>
+                  <el-button v-if="row.status === 1" size="small" danger plain @click="cancelStoreOrder(row)">取消</el-button>
+                  <span v-if="row.status !== 1" class="muted">{{ row.remark || '—' }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+            <AppPager v-model:page="storeOrderPager.page" v-model:size="storeOrderPager.size" :total="storeOrderPager.total" />
+          </div>
+        </el-tab-pane>
+
         <!-- ================= 统计报表 ================= -->
         <el-tab-pane label="统计报表" name="stats">
           <div class="card">
@@ -750,6 +842,84 @@
       </template>
     </el-dialog>
 
+    <!-- 店内茶品：新增/编辑 -->
+    <el-dialog v-model="teaItemVisible" :title="teaItemEditing ? '编辑茶品' : '新增茶品'" width="480px" align-center>
+      <el-form label-width="96px">
+        <el-form-item label="茶品名称"><el-input v-model="teaItemForm.teaName" maxlength="50" placeholder="如：西湖龙井" /></el-form-item>
+        <el-form-item label="品类">
+          <el-select v-model="teaItemForm.category" filterable allow-create default-first-option style="width:100%">
+            <el-option v-for="c in storeTeaCategories" :key="c" :label="c" :value="c" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="每份价格(元)"><el-input-number v-model="teaItemForm.price" :min="0.01" :max="9999" :precision="2" :step="1" controls-position="right" style="width:160px" /></el-form-item>
+        <el-form-item label="每份克数"><el-input-number v-model="teaItemForm.servingGrams" :min="1" :max="100" :precision="1" :step="1" controls-position="right" style="width:160px" /></el-form-item>
+        <el-form-item label="初始库存(克)" v-if="!teaItemEditing"><el-input-number v-model="teaItemForm.stockGrams" :min="0" :max="50000" :precision="0" :step="50" controls-position="right" style="width:160px" /></el-form-item>
+        <el-form-item label="描述"><el-input v-model="teaItemForm.description" type="textarea" :rows="2" maxlength="200" placeholder="口感、产地等简介（选填）" /></el-form-item>
+        <el-form-item label="排序"><el-input-number v-model="teaItemForm.sortNo" :min="0" :max="999" controls-position="right" style="width:120px" /></el-form-item>
+      </el-form>
+      <p class="muted" v-if="teaItemEditing">库存数量请在列表中通过“入库 / 盘点 / 报损”调整，以便记录库存流水。</p>
+      <template #footer>
+        <el-button @click="teaItemVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="saveTeaItem">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 店内茶品：入库 -->
+    <el-dialog v-model="stockInVisible" :title="'入库 · ' + (stockInTarget?.teaName || '')" width="420px" align-center>
+      <el-form label-width="92px">
+        <el-form-item label="当前库存"><b>{{ Number(stockInTarget?.stockGrams || 0).toFixed(2) }} 克</b><span class="muted" style="margin-left:8px">约 {{ stockInTarget?.servings || 0 }} 份</span></el-form-item>
+        <el-form-item label="入库克数"><el-input-number v-model="stockInForm.grams" :min="1" :max="50000" :precision="0" :step="50" controls-position="right" style="width:170px" /></el-form-item>
+        <el-form-item label="备注"><el-input v-model="stockInForm.remark" maxlength="100" placeholder="选填，如：采购入库" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="stockInVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="doStockIn">确认入库</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 店内茶品：盘点 -->
+    <el-dialog v-model="invVisible" :title="'库存盘点 · ' + (invTarget?.teaName || '')" width="420px" align-center>
+      <el-form label-width="92px">
+        <el-form-item label="账面库存"><b>{{ Number(invTarget?.stockGrams || 0).toFixed(2) }} 克</b></el-form-item>
+        <el-form-item label="实盘克数"><el-input-number v-model="invForm.actualGrams" :min="0" :max="50000" :precision="0" :step="10" controls-position="right" style="width:170px" /></el-form-item>
+        <el-form-item label="备注"><el-input v-model="invForm.remark" maxlength="100" placeholder="选填，如：月度盘点" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="invVisible = false">取消</el-button>
+        <el-button type="primary" style="background:#14524c" @click="doStockInventory">确认盘点</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 店内茶品：报损 -->
+    <el-dialog v-model="storeLossVisible" :title="'报损 · ' + (storeLossTarget?.teaName || '')" width="420px" align-center>
+      <el-form label-width="92px">
+        <el-form-item label="当前库存"><b>{{ Number(storeLossTarget?.stockGrams || 0).toFixed(2) }} 克</b></el-form-item>
+        <el-form-item label="报损克数"><el-input-number v-model="storeLossForm.grams" :min="1" :max="50000" :precision="0" :step="5" controls-position="right" style="width:170px" /></el-form-item>
+        <el-form-item label="备注"><el-input v-model="storeLossForm.remark" maxlength="100" placeholder="选填，如：受潮、破损" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="storeLossVisible = false">取消</el-button>
+        <el-button type="danger" @click="doStoreLoss">确认报损</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 店内茶品：库存流水 -->
+    <el-dialog v-model="storeLogsVisible" :title="'库存流水 · ' + (storeLogsTarget?.teaName || '')" width="760px" align-center>
+      <el-table :data="storeTeaLogs" size="small" border empty-text="暂无库存流水" max-height="420">
+        <el-table-column label="时间" prop="createdAt" width="150" />
+        <el-table-column label="类型" width="86">
+          <template #default="{ row }"><el-tag size="small" round :type="({ 1: 'success', 2: 'primary', 3: 'danger', 4: 'warning', 5: 'info' }[row.changeType] || 'info')">{{ stockLogType(row.changeType) }}</el-tag></template>
+        </el-table-column>
+        <el-table-column label="变动(克)" width="90" align="right">
+          <template #default="{ row }"><span :style="{ color: Number(row.changeGrams) < 0 ? '#c74a4a' : '#1f8a5c', fontWeight: 700 }">{{ Number(row.changeGrams) > 0 ? '+' : '' }}{{ Number(row.changeGrams).toFixed(2) }}</span></template>
+        </el-table-column>
+        <el-table-column label="变动前" width="86" align="right"><template #default="{ row }">{{ Number(row.beforeGrams).toFixed(2) }}</template></el-table-column>
+        <el-table-column label="变动后" width="86" align="right"><template #default="{ row }">{{ Number(row.afterGrams).toFixed(2) }}</template></el-table-column>
+        <el-table-column label="操作人" width="110" prop="operatorName" />
+        <el-table-column label="备注" prop="remark" min-width="160" />
+      </el-table>
+    </el-dialog>
+
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
@@ -779,9 +949,10 @@ const roleTag = r => ({ STORE_MANAGER: 'warning', CLERK: 'info', CUSTOMER_SERVIC
 const staffDisplayName = row => row.role === 'CUSTOMER_SERVICE' && row.phone ? `${row.staffName}（${row.phone}）` : row.staffName
 
 const initTab = String(route.query.tab || 'ops')
-const tab = ref(['ops', 'rooms', 'members', 'tea', 'stats', 'staff'].includes(initTab) && (initTab !== 'staff' || canManage) ? initTab : 'ops')
+const tab = ref(['ops', 'rooms', 'members', 'tea', 'teaStore', 'stats', 'staff'].includes(initTab) && (initTab !== 'staff' || canManage) ? initTab : 'ops')
 const rooms = ref([]), members = ref([]), bookings = ref([]), sessions = ref([]), bills = ref([]), teaList = ref([])
 const staffList = ref([]), staffVisible = ref(false)
+const storeTeaItems = ref([]), storeTeaOrders = ref([]), storeTeaLogs = ref([])
 const configs = ref([])
 const nowStr = (offset = 0) => {
   const d = new Date(Date.now() + offset * 60000)
@@ -802,6 +973,7 @@ loadBase()
 if (tab.value === 'stats') nextTick(loadStats)
 if (tab.value === 'rooms' && canManage) loadConfigs()
 if (tab.value === 'staff' && canManage) loadStaff()
+if (tab.value === 'teaStore') loadStoreAll()
 
 const opsSummary = computed(() => {
   const d = new Date(); const p = n => String(n).padStart(2, '0')
@@ -848,6 +1020,7 @@ function onTabChange(name) {
   else if (name === 'ops') loadBase()
   else if (name === 'rooms' && canManage) loadConfigs()
   else if (name === 'staff' && canManage) loadStaff()
+  else if (name === 'teaStore') loadStoreAll()
 }
 
 // ---- 员工管理（店长） ----
@@ -1262,6 +1435,112 @@ function renderCharts() {
   })
 }
 onBeforeUnmount(() => { chartInstances.forEach(c => c && c.dispose()); chartInstances = [] })
+
+// ---- 店内茶品 / 自助选茶 ----
+const storeTeaCategories = ['绿茶', '红茶', '乌龙茶', '黑茶', '白茶', '花茶', '其他']
+const storeItemPager = usePager(storeTeaItems, 10)
+const storeOrderFilter = ref('')
+const filteredStoreOrders = computed(() => storeOrderFilter.value === '' || storeOrderFilter.value === null
+  ? storeTeaOrders.value
+  : storeTeaOrders.value.filter(o => Number(o.status) === Number(storeOrderFilter.value)))
+const storeOrderPager = usePager(filteredStoreOrders, 10)
+const stockLogType = t => ({ 1: '入库', 2: '售出', 3: '报损', 4: '盘点', 5: '取消退回' }[t] || '—')
+
+async function loadStoreTea() { try { storeTeaItems.value = await api.get('/store-tea/items') } catch (e) { storeTeaItems.value = [] } }
+async function loadStoreOrders() { try { storeTeaOrders.value = await api.get('/store-tea/orders') } catch (e) { storeTeaOrders.value = [] } }
+function loadStoreAll() { loadStoreTea(); loadStoreOrders() }
+
+const teaItemVisible = ref(false), teaItemEditing = ref(null)
+const teaItemForm = reactive({ teaName: '', category: '绿茶', price: 48, servingGrams: 8, stockGrams: 200, description: '', sortNo: 99 })
+function openTeaItem(row) {
+  teaItemEditing.value = row || null
+  if (row) Object.assign(teaItemForm, { teaName: row.teaName, category: row.category, price: Number(row.price), servingGrams: Number(row.servingGrams), stockGrams: 0, description: row.description || '', sortNo: Number(row.sortNo || 0) })
+  else Object.assign(teaItemForm, { teaName: '', category: '绿茶', price: 48, servingGrams: 8, stockGrams: 200, description: '', sortNo: 99 })
+  teaItemVisible.value = true
+}
+async function saveTeaItem() {
+  const name = String(teaItemForm.teaName || '').trim()
+  if (!name) return ElMessage.warning('请填写茶品名称')
+  if (!teaItemForm.category) return ElMessage.warning('请选择品类')
+  const price = Number(teaItemForm.price)
+  if (!price || price <= 0) return ElMessage.warning('请填写正确的每份价格')
+  const body = {
+    teaName: name, category: String(teaItemForm.category).trim(), price,
+    servingGrams: Number(teaItemForm.servingGrams), description: String(teaItemForm.description || '').trim(),
+    sortNo: Number(teaItemForm.sortNo || 0)
+  }
+  if (teaItemEditing.value) {
+    await api.put(`/store-tea/items/${teaItemEditing.value.id}`, body)
+    ElMessage.success('茶品已更新')
+  } else {
+    body.stockGrams = Number(teaItemForm.stockGrams || 0)
+    await api.post('/store-tea/items', body)
+    ElMessage.success('茶品已新增')
+  }
+  teaItemVisible.value = false
+  await loadStoreAll()
+}
+async function toggleTeaItem(row) {
+  const next = row.status === 1 ? 0 : 1
+  await ElMessageBox.confirm(next === 0 ? `确认下架「${row.teaName}」？下架后顾客端不再显示该茶品。` : `确认重新上架「${row.teaName}」？`, next === 0 ? '下架茶品' : '上架茶品', { type: 'warning' })
+  await api.put(`/store-tea/items/${row.id}`, { status: next })
+  ElMessage.success(next === 1 ? '已上架' : '已下架')
+  await loadStoreTea()
+}
+
+const stockInVisible = ref(false), stockInTarget = ref(null), stockInForm = reactive({ grams: 100, remark: '' })
+function openStockIn(row) { stockInTarget.value = row; stockInForm.grams = 100; stockInForm.remark = ''; stockInVisible.value = true }
+async function doStockIn() {
+  const g = Number(stockInForm.grams)
+  if (!g || g <= 0) return ElMessage.warning('请填写入库克数')
+  await api.post(`/store-tea/items/${stockInTarget.value.id}/stock-in`, { grams: g, remark: stockInForm.remark })
+  ElMessage.success('入库成功')
+  stockInVisible.value = false
+  await loadStoreAll()
+}
+
+const invVisible = ref(false), invTarget = ref(null), invForm = reactive({ actualGrams: 0, remark: '' })
+function openStockInventory(row) { invTarget.value = row; invForm.actualGrams = Number(row.stockGrams || 0); invForm.remark = ''; invVisible.value = true }
+async function doStockInventory() {
+  const v = Number(invForm.actualGrams)
+  if (Number.isNaN(v) || v < 0) return ElMessage.warning('请填写实盘克数')
+  await api.post(`/store-tea/items/${invTarget.value.id}/inventory`, { actualGrams: v, remark: invForm.remark })
+  ElMessage.success('盘点完成，差异已记入流水')
+  invVisible.value = false
+  await loadStoreAll()
+}
+
+const storeLossVisible = ref(false), storeLossTarget = ref(null), storeLossForm = reactive({ grams: 1, remark: '' })
+function openStoreLoss(row) { storeLossTarget.value = row; storeLossForm.grams = 1; storeLossForm.remark = ''; storeLossVisible.value = true }
+async function doStoreLoss() {
+  const g = Number(storeLossForm.grams)
+  if (!g || g <= 0) return ElMessage.warning('请填写报损克数')
+  await api.post(`/store-tea/items/${storeLossTarget.value.id}/loss`, { grams: g, remark: storeLossForm.remark })
+  ElMessage.success('报损已登记，库存已扣减')
+  storeLossVisible.value = false
+  await loadStoreAll()
+}
+
+const storeLogsVisible = ref(false), storeLogsTarget = ref(null)
+async function openStockLogs(row) {
+  storeLogsTarget.value = row
+  try { storeTeaLogs.value = await api.get(`/store-tea/items/${row.id}/logs`) } catch (e) { storeTeaLogs.value = [] }
+  storeLogsVisible.value = true
+}
+
+async function serveStoreOrder(row) {
+  await ElMessageBox.confirm(`确认为 ${row.memberName} 备好「${row.itemName}」×${row.qty} 份，并标记为已出茶？`, '出茶确认', { type: 'info' })
+  await api.post(`/store-tea/orders/${row.id}/serve`)
+  ElMessage.success('已出茶，已通知顾客')
+  await loadStoreOrders()
+}
+async function cancelStoreOrder(row) {
+  await ElMessageBox.confirm(`确认取消 ${row.memberName} 的「${row.itemName}」×${row.qty} 份订单？库存将退回，支付金额按原路退回（演示）。`, '取消选茶订单', { type: 'warning' })
+  await api.post(`/store-tea/orders/${row.id}/cancel`, { reason: '门店取消' })
+  ElMessage.success('订单已取消，库存已退回')
+  await loadStoreAll()
+}
+
 </script>
 
 <style scoped>

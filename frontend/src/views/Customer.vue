@@ -49,6 +49,7 @@
           <span class="nav-ico">单</span>我的订单<span class="nav-dot" v-if="pendingCount">{{ pendingCount }}</span>
         </button>
         <button :class="{ active: tab === 'tea' }" @click="switchTab('tea')"><span class="nav-ico">茶</span>我的存茶</button>
+        <button :class="{ active: tab === 'teaMenu' }" @click="switchTab('teaMenu')"><span class="nav-ico">茗</span>选茶</button>
       </nav>
 
       <!-- 订包厢 -->
@@ -199,6 +200,61 @@
             <div class="tea-actions"><el-button size="small" round @click="openTeaUsages(t)">取用流水</el-button></div>
           </div>
           <AppPager v-model:page="teaPager.page" v-model:size="teaPager.size" :total="teaPager.total" :page-sizes="[5, 10, 20]" />
+        </div>
+      </section>
+
+      <!-- 自助选茶 -->
+      <section v-show="tab === 'teaMenu'" class="tab-panel">
+        <div class="card">
+          <div class="card-title">
+            <span>店内选茶 <span class="muted" style="font-weight:400">店内茶叶存量实时可见 · 自助下单</span></span>
+            <el-button size="small" round :loading="teaMenuLoading" @click="loadStoreTeaMenu">刷新</el-button>
+          </div>
+          <p class="muted st-tip">茶品按份选择（每份克数以茶品标注为准）；若您有正在使用的包厢，订单会自动送至包厢，否则请到前台自取。</p>
+          <div v-if="!storeTeaItems.length && !teaMenuLoading" class="empty-box small"><p>暂无可选茶品</p></div>
+          <div class="st-grid" v-else>
+            <div v-for="it in storeTeaItems" :key="it.id" class="st-card" :class="{ soldout: it.stockStatus === 'SOLD_OUT' }">
+              <div class="st-top">
+                <div class="st-name"><b>{{ it.teaName }}</b><span class="st-cat">{{ it.category }}</span></div>
+                <span class="st-tag" :class="it.stockStatus">{{ it.stockStatus === 'SOLD_OUT' ? '已售罄' : it.stockStatus === 'LOW' ? '库存紧张' : '库存充足' }}</span>
+              </div>
+              <div class="st-desc">{{ it.description || '—' }}</div>
+              <div class="st-stockline">
+                <span>店内余量 <b>{{ Number(it.stockGrams).toFixed(0) }}</b> 克</span>
+                <span class="muted">约 {{ it.servings }} 份可售</span>
+              </div>
+              <div class="st-bar"><span :style="{ width: stockBarWidth(it) + '%' }" :class="it.stockStatus"></span></div>
+              <div class="st-foot">
+                <span class="st-price">￥{{ Number(it.price).toFixed(2) }}<i>/份 · {{ Number(it.servingGrams) }} 克</i></span>
+                <el-button size="small" type="primary" round :disabled="it.servings <= 0" @click="openTeaOrder(it)">选它</el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">我的选茶订单
+            <span class="flex">
+              <span class="muted" style="font-weight:400">共 {{ storeTeaOrderPager.total }} 单</span>
+              <el-button size="small" round @click="loadMyTeaOrders">刷新</el-button>
+            </span>
+          </div>
+          <div v-if="!myTeaOrders.length" class="empty-box small"><p>还没有选茶订单</p></div>
+          <div v-for="o in storeTeaOrderPager.rows" :key="o.id" class="to-card">
+            <div class="to-head">
+              <div><b>{{ o.itemName }}</b><span class="muted"> × {{ o.qty }} 份（{{ Number(o.grams).toFixed(0) }} 克）</span></div>
+              <el-tag size="small" round :type="teaOrderTag(o.status)">{{ teaOrderStatus(o.status) }}</el-tag>
+            </div>
+            <div class="to-meta">
+              <span>￥{{ Number(o.totalAmount).toFixed(2) }} · {{ o.payMethod === 2 ? '余额支付' : '在线支付' }}</span>
+              <span>{{ o.roomName ? '送至包厢 · ' + o.roomName : '到店自取' }}</span>
+            </div>
+            <div class="to-foot">
+              <span class="muted">{{ o.orderNo }} · {{ (o.createdAt || '').slice(5, 16) }}<span v-if="o.remark"> · {{ o.remark }}</span></span>
+              <el-button v-if="o.status === 1" size="small" round plain type="danger" @click="cancelTeaOrder(o)">取消订单</el-button>
+            </div>
+          </div>
+          <AppPager v-model:page="storeTeaOrderPager.page" v-model:size="storeTeaOrderPager.size" :total="storeTeaOrderPager.total" :page-sizes="[5, 10, 20]" />
         </div>
       </section>
     </main>
@@ -421,6 +477,33 @@
       </template>
     </el-dialog>
 
+    <!-- 自助选茶下单 -->
+    <el-dialog v-model="teaOrderVisible" :title="'选茶 · ' + (teaOrderItem?.teaName || '')" width="480px" align-center>
+      <div v-if="teaOrderItem" class="tea-order-dialog">
+        <div class="book-line"><span class="muted">茶品信息</span><span>{{ teaOrderItem.category }} · ￥{{ Number(teaOrderItem.price).toFixed(2) }}/份 · {{ Number(teaOrderItem.servingGrams) }} 克/份</span></div>
+        <div class="book-line"><span class="muted">店内余量</span><b>{{ Number(teaOrderItem.stockGrams).toFixed(0) }} 克（约 {{ teaOrderItem.servings }} 份）</b></div>
+        <div class="book-line"><span class="muted">选择份数</span>
+          <el-input-number v-model="teaOrderForm.qty" :min="1" :max="Math.min(10, Math.max(1, teaOrderItem.servings))" size="small" />
+        </div>
+        <div class="book-line"><span class="muted">支付方式</span>
+          <el-radio-group v-model="teaOrderForm.payMethod">
+            <el-radio-button value="WALLET">余额支付</el-radio-button>
+            <el-radio-button value="ONLINE">在线支付</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div class="book-line"><span class="muted">备注</span><el-input v-model="teaOrderForm.remark" maxlength="100" placeholder="选填，如：少放茶叶" style="max-width:220px" /></div>
+        <div class="tea-order-total">合计 <b>￥{{ teaOrderTotal }}</b>
+          <span class="muted" v-if="teaOrderForm.payMethod === 'WALLET'">（当前余额 ￥{{ walletTotal }}，优先抵扣赠送金额）</span>
+        </div>
+        <p class="muted tea-order-note" v-if="activeSessionRoom">当前有在用包厢「{{ activeSessionRoom }}」，出茶后送至包厢；否则到前台自取。</p>
+        <p class="muted tea-order-note" v-else>当前无在用包厢，下单后请到前台取茶。</p>
+      </div>
+      <template #footer>
+        <el-button round @click="teaOrderVisible = false">再看看</el-button>
+        <el-button type="primary" round :loading="teaOrdering" @click="submitTeaOrder">确认下单</el-button>
+      </template>
+    </el-dialog>
+
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
@@ -469,6 +552,46 @@ async function loadBills() { try { myBills.value = await api.get('/bills') } cat
 async function loadTea() { try { myTea.value = await api.get('/tea') } catch (e) {} }
 async function loadRooms() { try { rooms.value = await api.get('/rooms') } catch (e) {} }
 async function loadCoupons() { try { myCoupons.value = await api.get('/coupons/me') } catch (e) {} }
+// ---- 自助选茶 ----
+const storeTeaItems = ref([]), teaMenuLoading = ref(false), myTeaOrders = ref([])
+async function loadStoreTeaMenu() {
+  teaMenuLoading.value = true
+  try { storeTeaItems.value = await api.get('/store-tea/items') } catch (e) {} finally { teaMenuLoading.value = false }
+}
+async function loadMyTeaOrders() { try { myTeaOrders.value = await api.get('/store-tea/orders') } catch (e) { myTeaOrders.value = [] } }
+const teaOrderStatus = s => ({ 1: '待出茶', 2: '已出茶', 3: '已取消' }[s] || '—')
+const teaOrderTag = s => ({ 1: 'warning', 2: 'success', 3: 'info' }[s] || 'info')
+const stockBarWidth = it => Math.max(3, Math.min(100, Math.round(Number(it.stockGrams || 0) / 4)))
+const activeSessionRoom = computed(() => (mySessions.value.find(s => s.status === 1 || s.status === 2) || {}).roomName || '')
+const walletTotal = computed(() => (Number(member.value?.principalBalance || 0) + Number(member.value?.giftBalance || 0)).toFixed(2))
+const teaOrderVisible = ref(false), teaOrderItem = ref(null), teaOrdering = ref(false)
+const teaOrderForm = reactive({ qty: 1, payMethod: 'WALLET', remark: '' })
+const teaOrderTotal = computed(() => (Number(teaOrderItem.value?.price || 0) * Number(teaOrderForm.qty || 0)).toFixed(2))
+function openTeaOrder(it) {
+  if (it.servings <= 0) return ElMessage.warning('该茶品已售罄')
+  teaOrderItem.value = it
+  teaOrderForm.qty = 1; teaOrderForm.payMethod = 'WALLET'; teaOrderForm.remark = ''
+  teaOrderVisible.value = true
+}
+async function submitTeaOrder() {
+  if (!teaOrderItem.value) return
+  teaOrdering.value = true
+  try {
+    await api.post('/store-tea/orders', {
+      itemId: teaOrderItem.value.id, qty: teaOrderForm.qty, payMethod: teaOrderForm.payMethod,
+      remark: teaOrderForm.remark.trim() || undefined
+    })
+    ElMessage.success('选茶成功，店员出茶后会通知您')
+    teaOrderVisible.value = false
+    await Promise.all([loadStoreTeaMenu(), loadMyTeaOrders(), loadMember()])
+  } finally { teaOrdering.value = false }
+}
+async function cancelTeaOrder(o) {
+  await ElMessageBox.confirm(`确认取消「${o.itemName}」×${o.qty} 份的选茶订单？${o.payMethod === 2 ? '实付金额将退回储值本金。' : '在线支付金额将原路退回（演示）。'}`, '取消选茶订单', { type: 'warning' })
+  await api.post(`/store-tea/orders/${o.id}/cancel`)
+  ElMessage.success('订单已取消，库存已退回')
+  await Promise.all([loadStoreTeaMenu(), loadMyTeaOrders(), loadMember()])
+}
 async function loadAll() { await Promise.all([loadMember(), loadBookings(), loadSessions(), loadBills()]) }
 async function refreshOrders() { await Promise.all([loadBookings(), loadSessions(), loadBills()]) }
 
@@ -476,6 +599,7 @@ function switchTab(name) {
   tab.value = name
   if (name === 'orders') refreshOrders()
   if (name === 'tea') loadTea()
+  if (name === 'teaMenu') { loadStoreTeaMenu(); loadMyTeaOrders() }
 }
 
 // ---- 实时计时显示 ----
@@ -659,6 +783,7 @@ async function openTeaUsages(t) { usageTarget.value = t; usageList.value = await
 // ---- 列表分页 ----
 const bookingsPager = usePager(myBookings, 5)
 const billsPager = usePager(myBills, 5)
+const storeTeaOrderPager = usePager(myTeaOrders, 5)
 const teaPager = usePager(myTea, 5)
 const couponsPager = usePager(myCoupons, 5)
 const txnsPager = usePager(myTxns, 5)
@@ -749,7 +874,7 @@ async function doStoreTea() {
 }
 
 function applyRouteQuery(q) {
-  if (q && q.tab && ['book', 'orders', 'tea'].includes(String(q.tab))) switchTab(String(q.tab))
+  if (q && q.tab && ['book', 'orders', 'tea', 'teaMenu'].includes(String(q.tab))) switchTab(String(q.tab))
   if (q && String(q.recharge) === '1') openRecharge()
 }
 
@@ -793,7 +918,7 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 .wallet-expire { font-size: 11.5px; color: #9a8b70; margin-top: 8px; }
 .wallet-credit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; margin-top: 6px; }
 
-.cust-nav { display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border-radius: 14px; padding: 5px; box-shadow: 0 3px 14px rgba(20, 82, 76, .08); margin-bottom: 14px; position: sticky; top: 8px; z-index: 10; border: 1px solid #e6f0ee; }
+.cust-nav { display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; border-radius: 14px; padding: 5px; box-shadow: 0 3px 14px rgba(20, 82, 76, .08); margin-bottom: 14px; position: sticky; top: 8px; z-index: 10; border: 1px solid #e6f0ee; }
 .cust-nav button { position: relative; border: 0; background: transparent; padding: 9px 4px; border-radius: 10px; font-size: 13.5px; color: #5b6b68; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: 600; }
 .cust-nav button.active { background: #14524c; color: #fff; box-shadow: 0 4px 12px rgba(20, 82, 76, .25); }
 .nav-ico { width: 19px; height: 19px; border-radius: 50%; background: rgba(20, 82, 76, .1); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
@@ -803,6 +928,40 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 .tab-panel { animation: fadeIn .2s ease; }
 @keyframes fadeIn { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
+.st-tip { margin: -4px 0 10px; font-size: 12px; line-height: 1.6; }
+.st-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.st-card { border: 1px solid #d9e9e5; border-radius: 12px; padding: 12px; background: #fff; display: flex; flex-direction: column; }
+.st-card.soldout { background: #f7f9f9; opacity: .78; }
+.st-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.st-name b { font-size: 15.5px; color: #14524c; }
+.st-cat { margin-left: 6px; font-size: 11px; color: #7a8885; }
+.st-tag { flex: none; font-size: 10.5px; padding: 1px 7px; border-radius: 9px; font-weight: 700; white-space: nowrap; }
+.st-tag.ENOUGH { background: #e7f6ef; color: #1f8a5c; }
+.st-tag.LOW { background: #fff2df; color: #b26a12; }
+.st-tag.SOLD_OUT { background: #f6e6e6; color: #b24646; }
+.st-desc { margin-top: 6px; font-size: 12px; color: #61726f; line-height: 1.6; min-height: 28px; flex: 1; }
+.st-stockline { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; font-size: 12.5px; color: #3f5350; }
+.st-stockline b { font-size: 15px; color: #14524c; }
+.st-bar { height: 5px; border-radius: 4px; background: #edf3f2; margin: 6px 0 8px; overflow: hidden; }
+.st-bar span { display: block; height: 100%; border-radius: 4px; background: #3ba58e; }
+.st-bar span.LOW { background: #e2a23f; }
+.st-bar span.SOLD_OUT { background: #d98f8f; }
+.st-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px dashed #e2eeeb; }
+.st-price { font-size: 15px; font-weight: 800; color: #1c6058; }
+.st-price i { font-style: normal; font-size: 11px; font-weight: 400; color: #7a8885; margin-left: 2px; }
+.to-card { border: 1px solid #dcebe7; border-radius: 12px; padding: 11px 12px; margin-bottom: 10px; background: #fbfdfd; }
+.to-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.to-head b { color: #14524c; }
+.to-meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; color: #3f5350; }
+.to-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 7px; border-top: 1px dashed #e2eeeb; }
+.to-foot .muted { font-size: 11.5px; }
+.tea-order-dialog .book-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; }
+.tea-order-total { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #f2faf8; border: 1px solid #d6ebe6; font-size: 13px; }
+.tea-order-total b { font-size: 18px; color: #14524c; margin: 0 2px; }
+.tea-order-note { margin: 8px 0 0; font-size: 12px; line-height: 1.6; }
+@media (max-width: 768px) {
+  .st-grid { grid-template-columns: 1fr; }
+}
 .rec-card { background: linear-gradient(180deg, #f7fcfa, #ffffff); }
 .rec-badge { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 9px; background: #e2f4ef; color: #14655b; font-size: 11px; font-weight: 700; vertical-align: middle; }
 .rec-desc { margin: 0 0 8px; font-size: 12.5px; color: #4e625e; line-height: 1.7; }

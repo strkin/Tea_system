@@ -388,3 +388,57 @@ CREATE TABLE IF NOT EXISTS t_message_audit (
   KEY idx_audit_time (created_at),
   KEY idx_audit_sender (sender_type, sender_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息审核拦截记录表';
+
+CREATE TABLE IF NOT EXISTS t_tea_item (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  tea_code VARCHAR(20) NULL,
+  tea_name VARCHAR(50) NOT NULL,
+  category VARCHAR(20) NOT NULL,
+  price DECIMAL(10,2) NOT NULL COMMENT '每份价格（元）',
+  serving_grams DECIMAL(10,2) NOT NULL DEFAULT 8.00 COMMENT '每份克数',
+  stock_grams DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '店内库存（克）',
+  description VARCHAR(255) NULL,
+  status TINYINT NOT NULL DEFAULT 1 COMMENT '1上架 / 0下架',
+  sort_no INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_tea_item_name (tea_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='店内茶品与库存表';
+
+CREATE TABLE IF NOT EXISTS t_tea_stock_log (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  item_id BIGINT NOT NULL,
+  change_type TINYINT NOT NULL COMMENT '1入库 2售出 3报损 4盘点 5取消退回',
+  change_grams DECIMAL(10,2) NOT NULL COMMENT '正为增加，负为减少',
+  before_grams DECIMAL(10,2) NOT NULL,
+  after_grams DECIMAL(10,2) NOT NULL,
+  operator_type VARCHAR(10) NOT NULL COMMENT 'STAFF / MEMBER',
+  operator_id BIGINT NULL,
+  operator_name VARCHAR(50) NULL,
+  remark VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_stock_item (item_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='店内茶叶库存流水表';
+
+CREATE TABLE IF NOT EXISTS t_tea_order (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  order_no VARCHAR(32) NOT NULL,
+  member_id BIGINT NOT NULL,
+  item_id BIGINT NOT NULL,
+  item_name VARCHAR(50) NOT NULL,
+  qty INT NOT NULL,
+  serving_grams DECIMAL(10,2) NOT NULL,
+  grams DECIMAL(10,2) NOT NULL,
+  unit_price DECIMAL(10,2) NOT NULL,
+  total_amount DECIMAL(10,2) NOT NULL,
+  pay_method TINYINT NOT NULL DEFAULT 1 COMMENT '1在线支付 2余额支付',
+  status TINYINT NOT NULL DEFAULT 1 COMMENT '1待出茶 2已出茶 3已取消',
+  session_id BIGINT NULL,
+  room_name VARCHAR(50) NULL,
+  remark VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_tea_order_no (order_no),
+  KEY idx_tea_order_member (member_id, id),
+  KEY idx_tea_order_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='自助选茶订单表';
