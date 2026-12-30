@@ -110,13 +110,16 @@ public class ChatService {
         return detail(user, c.getId());
     }
 
-    /** 发起会话仅客服可用：可联系顾客（SERVICE）或联系店员（INTERNAL）；店长/店员无权发起 */
+    /**
+     * 发起会话：所有员工均可发起同事会话（INTERNAL，客服↔店员↔店长互相联系）；
+     * 仅客服（CUSTOMER_SERVICE）可发起与顾客的客服会话（SERVICE）。
+     */
     public Map<String, Object> startConversation(LoginUser user, Map<String, Object> body) {
         if (user.isCustomer()) throw new BizException(403, "仅员工可发起会话");
-        if (!isServiceAgent(user)) throw new BizException(403, "仅客服可发起会话");
         String type = body.get("type") == null ? "" : String.valueOf(body.get("type")).toUpperCase();
         ChatConversation c;
         if (SERVICE.equals(type)) {
+            if (!isServiceAgent(user)) throw new BizException(403, "仅客服可联系顾客");
             Long memberId = Params.toLong(body.get("memberId"));
             if (memberId == null) throw new BizException("请选择要联系的顾客");
             Member m = memberMapper.selectById(memberId);
@@ -241,17 +244,18 @@ public class ChatService {
 
     public Map<String, Object> contacts(LoginUser user) {
         if (user.isCustomer()) throw new BizException(403, "仅员工可查看通讯录");
-        if (!isServiceAgent(user)) throw new BizException(403, "仅客服可查看通讯录");
         List<Map<String, Object>> members = new ArrayList<>();
-        // 发起会话仅客服可用：通讯录同时返回顾客与店员，供搜索后发起会话
-        for (Member m : memberMapper.selectList(new LambdaQueryWrapper<Member>()
-                .eq(Member::getStatus, 1).orderByAsc(Member::getId))) {
-            Map<String, Object> it = new LinkedHashMap<>();
-            it.put("id", m.getId());
-            it.put("nickname", m.getNickname());
-            it.put("phone", m.getPhone());
-            it.put("label", m.getNickname() + "（" + m.getPhone() + "）");
-            members.add(it);
+        // 所有员工都可联系同事（客服/店员/店长）；仅客服可联系顾客，因此顾客列表只返回给客服
+        if (isServiceAgent(user)) {
+            for (Member m : memberMapper.selectList(new LambdaQueryWrapper<Member>()
+                    .eq(Member::getStatus, 1).orderByAsc(Member::getId))) {
+                Map<String, Object> it = new LinkedHashMap<>();
+                it.put("id", m.getId());
+                it.put("nickname", m.getNickname());
+                it.put("phone", m.getPhone());
+                it.put("label", m.getNickname() + "（" + m.getPhone() + "）");
+                members.add(it);
+            }
         }
         List<Map<String, Object>> staff = new ArrayList<>();
         for (Staff s : staffMapper.selectList(new LambdaQueryWrapper<Staff>()

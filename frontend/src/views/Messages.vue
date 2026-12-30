@@ -11,18 +11,18 @@
     <div class="msg-body">
       <!-- 会话列表 -->
       <aside class="conv-list">
-        <div v-if="isServiceAgent" class="list-tools">
+        <div v-if="isStaff" class="list-tools">
           <button type="button" class="new-chat-btn" @click="openNewChat">＋ 发起会话</button>
-          <span class="muted">搜索并联系顾客或店员</span>
+          <span class="muted">{{ isServiceAgent ? '搜索并联系顾客或同事' : '搜索并联系客服 / 店员 / 店长' }}</span>
         </div>
         <div v-if="!loading && !convs.length" class="list-empty">
           <div class="empty-ico">{{ isCustomer ? '服' : '信' }}</div>
           <p>暂时没有消息</p>
           <span class="muted" v-if="isCustomer">有问题可以直接联系客服；订厢、支付、开场提醒等通知也会出现在这里</span>
-          <span class="muted" v-else>{{ isServiceAgent ? '顾客咨询与同事消息会出现在这里，也可以主动发起会话' : '同事消息与系统通知会出现在这里；顾客咨询与发起会话仅客服可用' }}</span>
+          <span class="muted" v-else>{{ isServiceAgent ? '顾客咨询与同事消息会出现在这里，也可以主动发起会话' : '同事消息与系统通知会出现在这里，可发起会话联系同事；顾客咨询仅客服可见' }}</span>
           <div class="empty-actions">
             <el-button v-if="isCustomer" type="primary" round @click="startServiceChat">联系客服</el-button>
-            <el-button v-else-if="isServiceAgent" type="primary" round @click="openNewChat">发起会话</el-button>
+            <el-button v-else-if="isStaff" type="primary" round @click="openNewChat">发起会话</el-button>
           </div>
         </div>
         <div v-for="c in convs" :key="c.key" class="conv-item"
@@ -118,26 +118,26 @@
       </section>
     </div>
 
-    <!-- 客服发起会话（仅客服可用，支持搜索顾客 / 店员） -->
+    <!-- 发起会话：所有员工可发起同事会话（客服↔店员↔店长），仅客服可联系顾客；支持按角色/姓名/手机号搜索 -->
     <el-dialog v-model="newChatVisible" title="发起会话" width="460px" align-center>
       <div class="new-chat-dialog">
         <el-radio-group v-model="newChat.type" class="new-chat-types" @change="onNewChatTypeChange">
-          <el-radio-button value="SERVICE">联系顾客</el-radio-button>
-          <el-radio-button value="INTERNAL">联系店员</el-radio-button>
+          <el-radio-button v-if="isServiceAgent" value="SERVICE">联系顾客</el-radio-button>
+          <el-radio-button value="INTERNAL">联系同事</el-radio-button>
         </el-radio-group>
         <el-input v-model="newChat.keyword" clearable
-          :placeholder="newChat.type === 'SERVICE' ? '搜索顾客：输入姓名或手机号' : '搜索店员：输入姓名、类别或手机号'"
+          :placeholder="newChat.type === 'SERVICE' ? '搜索顾客：输入姓名或手机号' : '搜索同事：输入角色（客服/店员/店长）、姓名或手机号'"
           @input="newChat.targetId = null" />
         <el-select v-if="newChat.type === 'SERVICE'" v-model="newChat.targetId" no-data-text="未找到匹配的顾客" placeholder="选择顾客" style="width:100%">
           <el-option v-for="m in filteredMembers" :key="m.id" :label="m.label" :value="m.id" />
         </el-select>
-        <el-select v-else v-model="newChat.targetId" no-data-text="未找到匹配的店员" placeholder="选择店员" style="width:100%">
+        <el-select v-else v-model="newChat.targetId" no-data-text="未找到匹配的同事" placeholder="选择同事" style="width:100%">
           <el-option v-for="s in filteredStaff" :key="s.id" :label="s.label" :value="s.id" />
         </el-select>
         <p class="muted search-count" v-if="newChat.type === 'SERVICE'">共 {{ filteredMembers.length }} 位顾客<span v-if="newChat.keyword">（搜索：{{ newChat.keyword }}）</span></p>
-        <p class="muted search-count" v-else>共 {{ filteredStaff.length }} 位店员<span v-if="newChat.keyword">（搜索：{{ newChat.keyword }}）</span></p>
+        <p class="muted search-count" v-else>共 {{ filteredStaff.length }} 位同事<span v-if="newChat.keyword">（搜索：{{ newChat.keyword }}）</span></p>
         <p class="muted" v-if="newChat.type === 'SERVICE'">将进入该顾客的客服会话，顾客会在消息中心看到你的消息。</p>
-        <p class="muted" v-else>仅你和对方可以看到这段同事对话。</p>
+        <p class="muted" v-else>仅你和对方可以看到这段同事对话；可搜索角色名（如客服、店员、店长）。</p>
       </div>
       <template #footer>
         <el-button round @click="newChatVisible = false">取消</el-button>
@@ -366,8 +366,8 @@ function onNewChatTypeChange() {
   newChat.keyword = ''
 }
 async function openNewChat() {
-  if (!isServiceAgent.value) return
-  newChat.type = 'SERVICE'
+  if (!isStaff.value) return
+  newChat.type = isServiceAgent.value ? 'SERVICE' : 'INTERNAL'
   newChat.targetId = null
   newChat.keyword = ''
   try {
@@ -378,7 +378,7 @@ async function openNewChat() {
   } catch (e) {}
 }
 async function confirmNewChat() {
-  if (!newChat.targetId) return ElMessage.warning(newChat.type === 'SERVICE' ? '请选择顾客' : '请选择店员')
+  if (!newChat.targetId) return ElMessage.warning(newChat.type === 'SERVICE' ? '请选择顾客' : '请选择同事')
   const body = newChat.type === 'SERVICE'
     ? { type: 'SERVICE', memberId: newChat.targetId }
     : { type: 'INTERNAL', staffId: newChat.targetId }
