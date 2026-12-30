@@ -83,9 +83,14 @@
               </div>
             </template>
           </div>
+          <div v-if="auditWarn" class="audit-warn">
+            <span class="audit-ico">!</span>
+            <span class="audit-text">{{ auditWarn }}</span>
+            <button type="button" class="audit-close" @click="auditWarn = ''">关闭</button>
+          </div>
           <div class="chat-input">
             <el-input v-model="draft" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }" resize="none" maxlength="1000"
-              :placeholder="chatPlaceholder" @keydown="onDraftKey" />
+              :placeholder="chatPlaceholder" @keydown="onDraftKey" @input="auditWarn = ''" />
             <el-button type="primary" round :loading="sending" :disabled="!draft.trim()" @click="sendMessage">发送</el-button>
           </div>
         </template>
@@ -156,7 +161,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import AppPager from '../components/AppPager.vue'
 import { usePager } from '../utils/usePager'
@@ -182,6 +187,7 @@ const loading = ref(true)
 const threadRef = ref(null)
 const draft = ref('')
 const sending = ref(false)
+const auditWarn = ref('')
 let detailTimer = null
 let listTimer = null
 
@@ -248,6 +254,7 @@ async function loadNotis() {
 }
 
 async function openConv(c) {
+  auditWarn.value = ''
   activeKey.value = c.key
   if (c.source === 'chat') return openChat(c.id)
   try {
@@ -295,6 +302,7 @@ async function sendMessage() {
   const text = draft.value.trim()
   if (!text || sending.value || detail.value?.source !== 'chat') return
   sending.value = true
+  auditWarn.value = ''
   try {
     const m = await api.post(`/chat/conversations/${detail.value.id}/messages`, { content: text })
     detail.value.messages.push(m)
@@ -306,6 +314,12 @@ async function sendMessage() {
       c.unreadCount = 0
     }
     await scrollBottom()
+  } catch (e) {
+    if (e && (e.code === 422 || e.moderated)) {
+      const msg = e.message || '消息包含不当内容，已被拦截'
+      auditWarn.value = msg
+      ElMessageBox.alert(msg, '消息审核警告', { type: 'warning', confirmButtonText: '我知道了' }).catch(() => {})
+    }
   } finally { sending.value = false }
 }
 function onDraftKey(e) {
@@ -335,6 +349,7 @@ function peerChar() {
 }
 
 function backToList() {
+  auditWarn.value = ''
   detail.value = null
   activeKey.value = ''
   loadAll()
@@ -527,6 +542,10 @@ onBeforeUnmount(() => {
 .chat-time { font-size: 11px; color: #9aa8a5; margin: 4px 4px 0; }
 .read-tag { font-size: 11px; font-weight: 600; margin-right: 5px; color: #c98a2e; }
 .read-tag.is-read { color: #2f9a86; }
+.audit-warn { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: #fff6e6; border-top: 1px solid #f0dcb8; color: #9a5b0c; font-size: 12.5px; line-height: 1.5; }
+.audit-ico { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #d98a22; color: #fff; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.audit-text { flex: 1; min-width: 0; }
+.audit-close { flex: none; border: 0; background: transparent; color: #9a5b0c; font-size: 12px; cursor: pointer; text-decoration: underline; padding: 0 2px; }
 .chat-input { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid #edf4f3; background: #fff; }
 .chat-input .el-textarea { flex: 1; }
 .chat-input .el-textarea__inner { border-radius: 12px; font-size: 13.5px; line-height: 1.6; padding: 8px 12px; }
@@ -552,5 +571,6 @@ onBeforeUnmount(() => {
   .bubble { max-width: 86%; }
   .chat-main { max-width: 80%; }
   .chat-input { padding: 8px 10px 10px; }
+  .audit-warn { padding: 7px 10px; font-size: 12px; }
 }
 </style>

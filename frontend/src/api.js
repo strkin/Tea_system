@@ -19,6 +19,13 @@ api.interceptors.response.use(
         localStorage.removeItem('tea_token')
         router.push('/login')
       }
+      if (body.code === 422) {
+        // 消息内容审核未通过：不弹普通错误提示，交由调用方弹出“审核警告”
+        const err = new Error(body.message || '内容审核未通过')
+        err.code = 422
+        err.moderated = true
+        return Promise.reject(err)
+      }
       if (!res.config?.silent) ElMessage.error(body.message || '请求失败')
       return Promise.reject(new Error(body.message || '请求失败'))
     }

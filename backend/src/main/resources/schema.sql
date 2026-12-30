@@ -373,3 +373,18 @@ CREATE TABLE IF NOT EXISTS t_payment_refund (
   UNIQUE KEY uk_refund_no (refund_no),
   KEY idx_refund_pay (pay_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付退款记录表';
+
+CREATE TABLE IF NOT EXISTS t_message_audit (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  sender_type VARCHAR(10) NOT NULL COMMENT 'MEMBER 顾客 / STAFF 员工',
+  sender_id BIGINT NOT NULL,
+  sender_name VARCHAR(50) NULL,
+  conversation_id BIGINT NULL,
+  content VARCHAR(1000) NOT NULL COMMENT '被拦截的消息原文',
+  category VARCHAR(30) NOT NULL COMMENT '违规类别',
+  matched_term VARCHAR(60) NULL COMMENT '命中的敏感词/模式',
+  warning VARCHAR(255) NOT NULL COMMENT '返回给发送者的警告文案',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_audit_time (created_at),
+  KEY idx_audit_sender (sender_type, sender_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息审核拦截记录表';

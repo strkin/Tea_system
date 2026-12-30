@@ -42,6 +42,7 @@ public class ChatService {
     private final ChatReadMapper readMapper;
     private final MemberMapper memberMapper;
     private final StaffMapper staffMapper;
+    private final ContentAuditService contentAuditService;
 
     public static final String SERVICE = "SERVICE";
     public static final String INTERNAL = "INTERNAL";
@@ -235,6 +236,8 @@ public class ChatService {
         String text = content.trim();
         if (text.length() > 1000) throw new BizException("单条消息不能超过 1000 字");
         ChatConversation c = requireConversation(user, id);
+        // 公序良俗内容审核：命中敏感词/违规模式时拒绝发送、记录拦截并返回 422 警告
+        contentAuditService.checkOrThrow(text, user, id);
 
         ChatMessage m = new ChatMessage();
         m.setConversationId(id);

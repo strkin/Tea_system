@@ -362,6 +362,29 @@
             </el-table>
             <AppPager v-model:page="logsPager.page" v-model:size="logsPager.size" :total="logsPager.total" />
           </div>
+          <div class="card" v-if="canManage">
+            <div class="card-title">消息审核记录
+              <span class="flex">
+                <span class="muted" style="font-weight:400">共 {{ auditPager.total }} 条（违背公序良俗被拦截、未发送的消息）</span>
+                <el-button size="small" @click="loadAudits">刷新</el-button>
+              </span>
+            </div>
+            <el-table :data="auditPager.rows" size="small" border empty-text="暂无审核拦截记录">
+              <el-table-column label="时间" prop="createdAt" width="150" />
+              <el-table-column label="发送人" width="150">
+                <template #default="{ row }">{{ row.senderName || '—' }}<span class="muted">（{{ row.senderType === 'MEMBER' ? '顾客' : '员工' }}）</span></template>
+              </el-table-column>
+              <el-table-column label="违规类别" width="100">
+                <template #default="{ row }"><el-tag size="small" type="warning" round>{{ row.category }}</el-tag></template>
+              </el-table-column>
+              <el-table-column label="命中词" prop="matchedTerm" width="110" />
+              <el-table-column label="消息内容" prop="content" min-width="220" show-overflow-tooltip />
+              <el-table-column label="处理结果" min-width="210" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.warning }}</template>
+              </el-table-column>
+            </el-table>
+            <AppPager v-model:page="auditPager.page" v-model:size="auditPager.size" :total="auditPager.total" />
+          </div>
         </el-tab-pane>
 
         <el-tab-pane v-if="canManage" label="员工管理" name="staff">
@@ -1124,6 +1147,7 @@ const statRange = ref([nowStr(-6 * 1440).slice(0, 10), nowStr().slice(0, 10)])
 const stats = ref(null)
 const chartDaily = ref(null), chartRoom = ref(null), chartHour = ref(null)
 const opLogs = ref([])
+const auditLogs = ref([])
 let chartInstances = []
 
 // ---- 订厢单 / 账单条件查询 ----
@@ -1189,6 +1213,7 @@ const membersPager = usePager(members, 10)
 const teaPager = usePager(teaList, 10)
 const staffPager = usePager(staffList, 10)
 const logsPager = usePager(opLogs, 10)
+const auditPager = usePager(auditLogs, 10)
 
 watch(
   () => [bookingFilter.keyword, bookingFilter.status, bookingFilter.roomId, (bookingFilter.range || []).join(',')],
@@ -1200,9 +1225,10 @@ watch(
 )
 
 async function loadLogs() { try { opLogs.value = await api.get('/logs', { params: { limit: 200 } }) } catch (e) {} }
+async function loadAudits() { if (!canManage) return; try { auditLogs.value = await api.get('/audit/messages', { params: { limit: 200 } }) } catch (e) { auditLogs.value = [] } }
 async function loadStats() {
   stats.value = await api.get('/stats/overview', { params: { from: statRange.value?.[0], to: statRange.value?.[1] } })
-  if (canManage) loadLogs()
+  if (canManage) { loadLogs(); loadAudits() }
   await nextTick()
   renderCharts()
 }
