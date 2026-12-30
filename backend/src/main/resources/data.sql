@@ -150,3 +150,5 @@ INSERT IGNORE INTO t_tea_stock_log (id, item_id, change_type, change_grams, befo
 (7, 7, 1, 400.00, 0.00, 400.00, 'STAFF', 1, '店长', '开业初始入库', '2026-11-01 09:00:00'),
 (8, 8, 1, 40.00, 0.00, 40.00, 'STAFF', 1, '店长', '开业初始入库', '2026-11-01 09:00:00'),
 (9, 9, 1, 0.00, 0.00, 0.00, 'STAFF', 1, '店长', '开业初始入库（待补货）', '2026-11-01 09:00:00');
+
+INSERT IGNORE INTO t_store_status (id, is_open, rest_reason, updated_at) VALUES (1, 1, NULL, '2026-11-01 09:00:00');

@@ -442,3 +442,12 @@ CREATE TABLE IF NOT EXISTS t_tea_order (
   KEY idx_tea_order_member (member_id, id),
   KEY idx_tea_order_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='自助选茶订单表';
+
+CREATE TABLE IF NOT EXISTS t_store_status (
+  id BIGINT PRIMARY KEY,
+  is_open TINYINT NOT NULL DEFAULT 1 COMMENT '1营业中 0店铺休息中',
+  rest_reason VARCHAR(255) NULL COMMENT '休息原因',
+  updated_by BIGINT NULL,
+  updated_by_name VARCHAR(50) NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='店铺营业状态表';

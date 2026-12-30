@@ -4,14 +4,17 @@
       <div class="brand">茶 · 共享茶室运营台</div>
       <div class="user">
         <NotificationBell />
-        <span class="link" @click="$router.push('/admin/messages')">{{ role === 'CUSTOMER_SERVICE' ? '客服消息' : '消息中心' }}</span>
         <span>{{ roleName }}：{{ userName }}</span>
+        <span v-if="storeStatus.resting" style="background:#c74a4a;color:#fff;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700">店铺休息中</span>
+        <span v-if="canManage" class="link" @click="toggleStoreRest">{{ storeStatus.resting ? '恢复营业' : '店铺休息' }}</span>
         <span class="link" @click="changePwdVisible = true">修改密码</span>
         <span class="link" @click="logout">退出登录</span>
       </div>
     </div>
 
     <div class="page-wrap">
+      <el-alert v-if="storeStatus.resting" type="warning" :closable="false" show-icon style="margin-bottom:12px"
+        title="店铺当前休息中：顾客端已暂停新预订、改约与开台；可点击右上角“恢复营业”恢复。" />
       <el-tabs v-model="tab" @tab-change="onTabChange">
         <!-- ================= 运营台 ================= -->
         <el-tab-pane label="运营台" name="ops">
@@ -38,7 +41,7 @@
           </div>
 
           <div class="card">
-            <div class="card-title">新建订厢 <span class="muted">时间以 30 分钟为单位，先选日期再选起止时间</span></div>
+            <div class="card-title">新建订厢 <span class="muted">营业时间每日 08:00–22:00 · 以 30 分钟为单位，先选日期再选起止时间</span></div>
             <div class="book-form">
               <div class="bf-item">
                 <label>会员</label>
@@ -97,8 +100,7 @@
               <el-select v-model="bookingFilter.roomId" clearable placeholder="全部包厢" style="width:120px">
                 <el-option v-for="r in rooms" :key="r.id" :label="r.roomName" :value="r.id" />
               </el-select>
-              <el-date-picker v-model="bookingFilter.range" type="daterange" value-format="YYYY-MM-DD"
-                range-separator="至" start-placeholder="使用开始日期" end-placeholder="使用结束日期" style="width:260px" />
+              <DaySlotFilter v-model="bookingFilter.range" />
               <el-button @click="resetBookingFilter">重置</el-button>
               <span class="muted filter-count">筛选结果 {{ bookingsPager.total }} / {{ bookings.length }} 单</span>
             </div>
@@ -178,8 +180,7 @@
                 <el-option label="在线支付" :value="1" />
                 <el-option label="储值余额" :value="2" />
               </el-select>
-              <el-date-picker v-model="billFilter.range" type="daterange" value-format="YYYY-MM-DD"
-                range-separator="至" start-placeholder="结算开始日期" end-placeholder="结算结束日期" style="width:260px" />
+              <DaySlotFilter v-model="billFilter.range" />
               <el-button @click="resetBillFilter">重置</el-button>
               <span class="muted filter-count">筛选结果 {{ billsPager.total }} / {{ bills.length }} 张</span>
             </div>
@@ -957,6 +958,7 @@ import BillDialog from '../components/BillDialog.vue'
 import NotificationBell from '../components/NotificationBell.vue'
 import DateTimeRange from '../components/DateTimeRange.vue'
 import DateTimeField from '../components/DateTimeField.vue'
+import DaySlotFilter from '../components/DaySlotFilter.vue'
 import AppPager from '../components/AppPager.vue'
 import ChangePasswordDialog from '../components/ChangePasswordDialog.vue'
 import { usePager } from '../utils/usePager'
@@ -972,6 +974,27 @@ const roleLabel = r => ({ STORE_MANAGER: '店长', CLERK: '店员', CUSTOMER_SER
 const roleTag = r => ({ STORE_MANAGER: 'warning', CLERK: 'info', CUSTOMER_SERVICE: 'success' }[r] || 'info')
 const staffDisplayName = row => row.role === 'CUSTOMER_SERVICE' && row.phone ? `${row.staffName}（${row.phone}）` : row.staffName
 const changePwdVisible = ref(false)
+const storeStatus = ref({ open: true, resting: false, reason: '' })
+async function loadStoreStatus() {
+  try { storeStatus.value = await api.get('/store/status', { silent: true }) } catch (e) {}
+}
+async function toggleStoreRest() {
+  try {
+    if (storeStatus.value.resting) {
+      await ElMessageBox.confirm('恢复营业后，顾客可继续预订包厢。', '恢复营业', {
+        type: 'success', confirmButtonText: '确认恢复营业', cancelButtonText: '取消'
+      })
+      storeStatus.value = await api.put('/store/status', { resting: false })
+      ElMessage.success('店铺已恢复营业')
+    } else {
+      const { value } = await ElMessageBox.prompt('店铺将暂停新预订、改约与开台，已有订单和在用计时不受影响。可填写休息原因（选填）。', '店铺休息', {
+        confirmButtonText: '确认休息', cancelButtonText: '取消', inputPlaceholder: '选填：如设备检修、临时有事', type: 'warning'
+      })
+      storeStatus.value = await api.put('/store/status', { resting: true, reason: (value || '').trim() })
+      ElMessage.success('店铺已进入休息状态')
+    }
+  } catch (e) { /* 取消操作不提示；接口错误由 api 拦截器处理 */ }
+}
 
 const initTab = String(route.query.tab || 'ops')
 const tab = ref(['ops', 'rooms', 'members', 'tea', 'teaStore', 'stats', 'staff'].includes(initTab) && (initTab !== 'staff' || canManage) ? initTab : 'ops')
@@ -996,6 +1019,7 @@ async function loadBase() {
   } catch (e) { /* handled */ }
 }
 loadBase()
+loadStoreStatus()
 if (tab.value === 'stats') nextTick(loadStats)
 if (tab.value === 'rooms' && canManage) loadConfigs()
 if (tab.value === 'staff' && canManage) loadStaff()
@@ -1469,19 +1493,23 @@ const memberPhone = computed(() => {
 const norm = v => String(v == null ? '' : v).trim().toLowerCase()
 const blankVal = v => v === null || v === undefined || v === ''
 
-const bookingFilter = reactive({ keyword: '', status: null, roomId: null, range: [] })
-const billFilter = reactive({ keyword: '', payMethod: null, range: [] })
+const EMPTY_SLOT = () => ({ date: '', start: '', end: '' })
+const bookingFilter = reactive({ keyword: '', status: null, roomId: null, range: EMPTY_SLOT() })
+const billFilter = reactive({ keyword: '', payMethod: null, range: EMPTY_SLOT() })
 
 const filteredBookings = computed(() => {
   const kw = norm(bookingFilter.keyword)
-  const range = Array.isArray(bookingFilter.range) ? bookingFilter.range : []
-  const from = range[0] || '', to = range[1] || ''
+  const slot = bookingFilter.range || {}
   return bookings.value.filter(b => {
     if (!blankVal(bookingFilter.status) && Number(b.status) !== Number(bookingFilter.status)) return false
     if (!blankVal(bookingFilter.roomId) && Number(b.roomId) !== Number(bookingFilter.roomId)) return false
-    const day = String(b.startTime || '').slice(0, 10)
-    if (from && day < from) return false
-    if (to && day > to) return false
+    const st = String(b.startTime || '')
+    if (slot.date) {
+      if (st.slice(0, 10) !== slot.date) return false
+      const clock = st.slice(11, 16)
+      if (slot.start && clock < slot.start) return false
+      if (slot.end && clock > slot.end) return false
+    }
     if (kw) {
       const hay = norm([b.bookingNo, b.memberName, memberPhone.value[b.memberId], b.roomName, b.entryCode].join(' '))
       if (!hay.includes(kw)) return false
@@ -1491,13 +1519,16 @@ const filteredBookings = computed(() => {
 })
 const filteredBills = computed(() => {
   const kw = norm(billFilter.keyword)
-  const range = Array.isArray(billFilter.range) ? billFilter.range : []
-  const from = range[0] || '', to = range[1] || ''
+  const slot = billFilter.range || {}
   return bills.value.filter(bl => {
     if (!blankVal(billFilter.payMethod) && Number(bl.payMethod) !== Number(billFilter.payMethod)) return false
-    const day = String(bl.settledAt || bl.createdAt || '').slice(0, 10)
-    if (from && day < from) return false
-    if (to && day > to) return false
+    const dt = String(bl.settledAt || bl.createdAt || '')
+    if (slot.date) {
+      if (dt.slice(0, 10) !== slot.date) return false
+      const clock = dt.slice(11, 16)
+      if (slot.start && clock < slot.start) return false
+      if (slot.end && clock > slot.end) return false
+    }
     if (kw) {
       const hay = norm([bl.billNo, bl.bookingNo, bl.memberName, memberPhone.value[bl.memberId], bl.roomName].join(' '))
       if (!hay.includes(kw)) return false
@@ -1506,10 +1537,10 @@ const filteredBills = computed(() => {
   })
 })
 function resetBookingFilter() {
-  bookingFilter.keyword = ''; bookingFilter.status = null; bookingFilter.roomId = null; bookingFilter.range = []
+  bookingFilter.keyword = ''; bookingFilter.status = null; bookingFilter.roomId = null; bookingFilter.range = EMPTY_SLOT()
 }
 function resetBillFilter() {
-  billFilter.keyword = ''; billFilter.payMethod = null; billFilter.range = []
+  billFilter.keyword = ''; billFilter.payMethod = null; billFilter.range = EMPTY_SLOT()
 }
 
 // ---- 列表分页 ----
@@ -1522,11 +1553,11 @@ const logsPager = usePager(opLogs, 10)
 const auditPager = usePager(auditLogs, 10)
 
 watch(
-  () => [bookingFilter.keyword, bookingFilter.status, bookingFilter.roomId, (bookingFilter.range || []).join(',')],
+  () => [bookingFilter.keyword, bookingFilter.status, bookingFilter.roomId, JSON.stringify(bookingFilter.range || {})],
   () => { bookingsPager.page = 1 }
 )
 watch(
-  () => [billFilter.keyword, billFilter.payMethod, (billFilter.range || []).join(',')],
+  () => [billFilter.keyword, billFilter.payMethod, JSON.stringify(billFilter.range || {})],
   () => { billsPager.page = 1 }
 )
 

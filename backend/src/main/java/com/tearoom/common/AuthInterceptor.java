@@ -19,7 +19,8 @@ public class AuthInterceptor implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) return true;
         String path = request.getRequestURI();
-        if (!path.startsWith("/api/") || path.equals("/api/auth/login") || path.equals("/api/auth/wx-login")
+        boolean publicStatus = path.equals("/api/store/status") && "GET".equalsIgnoreCase(request.getMethod());
+        if (!path.startsWith("/api/") || publicStatus || path.equals("/api/auth/login") || path.equals("/api/auth/wx-login")
                 || path.equals("/api/auth/register") || path.equals("/api/auth/sms/send") || path.equals("/api/auth/password/reset")
                 || path.equals("/api/pay/config")) return true;
         String auth = request.getHeader("Authorization");

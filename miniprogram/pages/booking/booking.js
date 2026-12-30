@@ -30,7 +30,7 @@ function clockOf(d) {
   return format.pad(d.getHours()) + ':' + format.pad(d.getMinutes());
 }
 
-/** 默认时段：最近的 30 分钟刻度（至少留 30 分钟准备时间），时长 2 小时，最晚到 23:30 */
+/** 默认时段：营业时间每日 08:00–22:00，最近的 30 分钟刻度（至少留 30 分钟准备时间），时长 2 小时（不超过 22:00） */
 function defaultTime() {
   const base = new Date(Date.now() + 30 * 60000);
   base.setSeconds(0, 0);
@@ -40,17 +40,19 @@ function defaultTime() {
     base.setHours(base.getHours() + 1);
     base.setMinutes(0);
   }
+  const dayOpen = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 8, 0);
+  if (base.getTime() < dayOpen.getTime()) base.setTime(dayOpen.getTime());
   let start = base;
-  // 凌晨等非营业时段顺延到当天 10:00
-  if (start.getHours() < 8) {
-    start = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 10, 0);
+  const lastStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 21, 30);
+  if (start.getTime() > lastStart.getTime()) {
+    start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 8, 0);
   }
-  const endOfDay = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 23, 30);
+  const closeTime = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 22, 0);
   let end = new Date(start.getTime() + 120 * 60000);
-  if (end.getTime() > endOfDay.getTime()) end = endOfDay;
+  if (end.getTime() > closeTime.getTime()) end = closeTime;
   if (end.getTime() - start.getTime() < HALF_HOUR_MS) {
-    // 当天已无足够时长：顺延到次日 10:00–12:00
-    start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 10, 0);
+    // 当天已无足够时长：顺延到次日 08:00–10:00
+    start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 8, 0);
     end = new Date(start.getTime() + 120 * 60000);
   }
   return { date: format.formatDate(start), startClock: clockOf(start), endClock: clockOf(end) };
@@ -228,6 +230,9 @@ Page({
     if (!d.startClock || !d.endClock) return '请选择开始时间和结束时间';
     if (!isHalfHourClock(d.startClock) || !isHalfHourClock(d.endClock)) {
       return '时间需为 30 分钟刻度（如 10:00、10:30）';
+    }
+    if (d.startClock < '08:00' || d.endClock > '22:00') {
+      return '营业时间为每日 08:00–22:00，请在该时段内选择';
     }
     const start = format.parseDateTime(d.date + ' ' + d.startClock + ':00');
     const end = format.parseDateTime(d.date + ' ' + d.endClock + ':00');

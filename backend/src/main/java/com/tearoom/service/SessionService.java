@@ -34,10 +34,12 @@ public class SessionService {
     private final NotificationService notificationService;
     private final CouponService couponService;
     private final OperationLogService logService;
+    private final StoreStatusService storeStatusService;
 
     // ---------- 核销开台 ----------
     @Transactional
     public UsageSession checkin(Long bookingId, LocalDateTime checkinTime, LoginUser user) {
+        storeStatusService.requireOpen();
         Booking b = bookingMapper.selectById(bookingId);
         if (b == null) throw new BizException("订厢单不存在");
         if (user.isCustomer() && !Objects.equals(b.getMemberId(), user.memberId())) throw new BizException("无权操作他人订单");

@@ -13,6 +13,9 @@
     </header>
 
     <main class="cust-main">
+      <div v-if="storeStatus.resting" class="store-rest-banner">
+        <b>店铺休息中</b>：{{ storeStatus.reason || '门店临时休息，暂停新预订' }}；恢复营业后可继续预订，给您带来不便敬请谅解。
+      </div>
       <!-- 会员信息 -->
       <section class="wallet-card" v-if="member">
         <div class="wallet-top">
@@ -55,22 +58,10 @@
 
       <!-- 订包厢 -->
       <section v-show="tab === 'book'" class="tab-panel">
-        <div class="billing-hero">
-          <div class="bh-head">
-            <span class="bh-badge">核心 · 计时收费</span>
-            <span class="bh-title">按分钟计费，用多久付多久</span>
-          </div>
-          <div class="bh-steps">
-            <div class="bh-step"><i>1</i><div><b>预订支付</b><span>分时价 / 包段价双价试算，自动取更省</span></div></div>
-            <div class="bh-step"><i>2</i><div><b>核销开台才开始计时</b><span>核销那一刻起按分钟累计，未到店不计费</span></div></div>
-            <div class="bh-step"><i>3</i><div><b>实时计时计费</b><span>随时查看已用时长与预估费用，可续时 / 换厢</span></div></div>
-            <div class="bh-step"><i>4</i><div><b>退厢结账</b><span>分段明细透明，预付款自动抵扣、多退少补</span></div></div>
-          </div>
-        </div>
         <div class="card rec-card" v-if="rec && rec.items && rec.items.length">
           <div class="card-title">
-            <span>为你推荐 <span class="rec-badge">注意力机制</span>
-              <span class="muted" style="font-weight:400;font-size:12px"> · {{ rec.profile.coldStart ? '新客精选' : '基于你的消费偏好' }}</span>
+            <span>为你推荐
+              <span class="muted" style="font-weight:400;font-size:12px"> · {{ rec.profile.coldStart ? '新客精选' : '根据你的预订记录精选' }}</span>
             </span>
             <el-button size="small" round :loading="recLoading" @click="loadRecommendations(range?.[0])">刷新</el-button>
           </div>
@@ -79,9 +70,9 @@
             <span v-if="rec.profile.contextLabel" class="rec-ctx">已结合时段 {{ rec.profile.contextLabel }}</span>
           </p>
           <div class="rec-attn" v-if="rec.attentionFocus && rec.attentionFocus.length">
-            <span class="attn-label">历史注意力</span>
+            <span class="attn-label">你常订的包厢</span>
             <span v-for="(a, i) in rec.attentionFocus" :key="i" class="attn-chip">{{ a.roomName }} {{ Math.round(a.weight * 100) }}%</span>
-            <span class="attn-note">权重越高越能代表你本次偏好（仅展示前 3 条）</span>
+            <span class="attn-note">根据你近期的预订记录统计（仅展示前 3 项）</span>
           </div>
           <div class="rec-grid">
             <div v-for="it in rec.items" :key="it.roomId" class="rec-item" @click="bookRecommended(it)">
@@ -104,6 +95,7 @@
         <div class="card tip-card">
           <div class="tip-title">计时收费规则</div>
           <ul class="tips">
+            <li><b>营业时间</b>：每日 08:00–22:00，仅支持预订当天营业时段内的包厢（不可跨天）。</li>
             <li><b>计时起点</b>：到店核销开台才开始计时，按分钟累计，不足 1 分钟按 1 分钟计。</li>
             <li><b>分时价</b>：按闲时 / 忙时（工作日、周末分别配置）每小时单价折算到分钟，跨时段自动分段累加。</li>
             <li><b>包段价</b>：一口价含固定包段时长，超出部分按 30 分钟阶梯加收；起步价 / 最低消费按较高值计。</li>
@@ -566,6 +558,7 @@ const router = useRouter()
 const route = useRoute()
 const tab = ref('book')
 const changePwdVisible = ref(false)
+const storeStatus = ref({ open: true, resting: false, reason: '', hoursText: '每日 08:00–22:00' })
 const member = ref(null)
 const range = ref(defaultRange(2))
 const rooms = ref([])
@@ -592,6 +585,9 @@ async function loadSessions() { try { mySessions.value = await api.get('/session
 async function loadBills() { try { myBills.value = await api.get('/bills') } catch (e) {} }
 async function loadTea() { try { myTea.value = await api.get('/tea') } catch (e) {} }
 async function loadRooms() { try { rooms.value = await api.get('/rooms') } catch (e) {} }
+async function loadStoreStatus() {
+  try { storeStatus.value = await api.get('/store/status', { silent: true }) } catch (e) {}
+}
 async function loadCoupons() { try { myCoupons.value = await api.get('/coupons/me') } catch (e) {} }
 // ---- 自助选茶 ----
 const storeTeaItems = ref([]), teaMenuLoading = ref(false), myTeaOrders = ref([])
@@ -691,6 +687,7 @@ function elapsedClock(s) {
 // ---- 查询可订 ----
 const searched = ref(false), searching = ref(false), availRooms = ref([])
 async function searchRooms() {
+  if (storeStatus.value.resting) return ElMessage.warning('店铺当前休息中，暂停预订，恢复营业后再来吧')
   if (!range.value || range.value.length !== 2) return ElMessage.warning('请先选择日期和起止时间')
   searching.value = true
   try {
@@ -700,7 +697,7 @@ async function searchRooms() {
   } finally { searching.value = false }
 }
 
-// ---- 注意力机制推荐 ----
+// ---- 智能推荐 ----
 const rec = ref(null), recLoading = ref(false)
 const recommendedIds = computed(() => (rec.value?.items || []).map(x => x.roomId))
 async function loadRecommendations(startTime) {
@@ -754,12 +751,14 @@ async function doQuote() {
   } finally { quoteLoading.value = false }
 }
 function openBook(room) {
+  if (storeStatus.value.resting) return ElMessage.warning('店铺当前休息中，暂停预订，恢复营业后再来吧')
   bookRoom.value = room; bookUsePkg.value = false
   quoteTime.value = null; quotePkg.value = null
   bookVisible.value = true
   doQuote()
 }
 async function createBooking() {
+  if (storeStatus.value.resting) return ElMessage.warning('店铺当前休息中，暂停预订，恢复营业后再来吧')
   booking.value = true
   try {
     const res = await api.post('/bookings', {
@@ -963,7 +962,7 @@ function logout() { localStorage.clear(); router.push('/login') }
 function goService() { router.push({ path: '/customer/messages', query: { service: 1 } }) }
 
 onMounted(() => {
-  loadAll(); loadRooms(); loadCoupons(); loadTea(); loadPackages(); loadRecommendations()
+  loadAll(); loadRooms(); loadCoupons(); loadTea(); loadPackages(); loadRecommendations(); loadStoreStatus()
   applyRouteQuery(route.query)
   // 计时以秒为单位跳动；预估费用每 5 秒向后端刷新一次（仅订单页可见时）
   tickTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
@@ -989,6 +988,8 @@ onBeforeUnmount(() => {
 .head-link.head-service { background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .6); font-weight: 600; }
 
 .cust-main { max-width: 980px; margin: 0 auto; padding: 12px 16px 0; }
+.store-rest-banner { background: #fff6ef; border: 1px solid #f3dccb; color: #a44a2a; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.6; }
+.store-rest-banner b { color: #c0392b; }
 
 .wallet-card { background: linear-gradient(135deg, #ffffff 0%, #f2faf8 100%); border-radius: 18px; padding: 18px 20px 14px; box-shadow: 0 10px 28px rgba(8, 50, 46, .16); border: 1px solid rgba(255, 255, 255, .8); margin-bottom: 14px; }
 .wallet-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }

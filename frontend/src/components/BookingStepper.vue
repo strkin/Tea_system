@@ -6,7 +6,7 @@
         <span class="step-no">1</span>
         <div>
           <h3>选择到店日期和时间</h3>
-          <p class="muted">先选日期，再分别选择开始与结束时间（30 分钟为单位）；跨零点会自动按次日计算。</p>
+          <p class="muted">营业时间每日 08:00–22:00；先选日期，再分别选择开始与结束时间（30 分钟为单位，限当天营业时段内）。</p>
         </div>
       </div>
       <DateTimeRange v-model="rangeProxy" />
@@ -58,7 +58,7 @@
 <script setup>
 import { computed } from 'vue'
 import DateTimeRange from './DateTimeRange.vue'
-import { fmtDate, fmtTime, nextSlot } from '../utils/datetime'
+import { fmtDate, fmtTime, defaultRange } from '../utils/datetime'
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },
@@ -82,15 +82,10 @@ function rangeOf(startDate, sh, sm, hours) {
 }
 
 const quickList = computed(() => {
-  const ns = nextSlot()
-  const laterEnd = new Date(ns.getTime() + 2 * 3600000)
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
-  const after = new Date(tomorrow)
-  after.setDate(after.getDate() + 1)
-  const date2 = fmtDate(tomorrow)
   return [
-    { label: '今天稍后 2 小时', range: [`${fmtDate(ns)} ${fmtTime(ns, true)}`, `${fmtDate(laterEnd)} ${fmtTime(laterEnd, true)}`] },
+    { label: '最近可订时段', range: defaultRange(2) },
     { label: '明天下午 14:00-16:00', range: rangeOf(tomorrow, 14, 0, 2) },
     { label: '明天晚上 19:00-21:00', range: rangeOf(tomorrow, 19, 0, 2) }
   ]

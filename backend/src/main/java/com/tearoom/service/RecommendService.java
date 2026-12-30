@@ -384,11 +384,15 @@ public class RecommendService {
         if (n == 0) {
             desc.append("暂无历史订厢记录，已按近 30 天人气与包厢空间为你精选");
         } else {
-            desc.append("根据你最近 ").append(n).append(" 次订厢记录，注意力模型更关注");
-            if (favSlot != null) desc.append("「").append(favSlot).append("时段");
-            if (favType != null) desc.append(" · ").append(favType);
-            desc.append("」的偏好");
-            if (!prefTags.isEmpty()) desc.append("，设施偏好：").append(String.join("、", prefTags.subList(0, Math.min(3, prefTags.size()))));
+            desc.append("根据你最近 ").append(n).append(" 次订厢记录");
+            if (favSlot != null && favType != null) {
+                desc.append("，你更常选择「").append(favSlot).append("时段 · ").append(favType).append("」");
+            } else if (favSlot != null) {
+                desc.append("，你更常选择「").append(favSlot).append("时段」");
+            } else if (favType != null) {
+                desc.append("，你更常选择「").append(favType).append("」");
+            }
+            if (!prefTags.isEmpty()) desc.append("，常用设施：").append(String.join("、", prefTags.subList(0, Math.min(3, prefTags.size()))));
         }
         profile.put("description", desc.toString());
         Map<String, Object> res = new LinkedHashMap<>();

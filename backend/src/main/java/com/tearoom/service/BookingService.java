@@ -3,6 +3,7 @@ package com.tearoom.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.tearoom.common.AuthContext;
 import com.tearoom.common.BizException;
+import com.tearoom.common.BusinessHours;
 import com.tearoom.common.Dates;
 import com.tearoom.common.LoginUser;
 import com.tearoom.entity.*;
@@ -34,8 +35,10 @@ public class BookingService {
     private final OperationLogService logService;
     private final SysConfigService sysConfigService;
     private final ObjectProvider<PaymentService> paymentServiceProvider;
+    private final StoreStatusService storeStatusService;
 
     public Map<String, Object> quote(Long roomId, LocalDateTime start, LocalDateTime end, boolean usePackage, Long memberId) {
+        BusinessHours.requireBookingWindow(start, end);
         Member m = memberId == null ? null : memberMapper.selectById(memberId);
         BigDecimal rate = m == null || m.getDiscountRate() == null ? BigDecimal.ONE : m.getDiscountRate();
         BillingService.CalcResult r = billingService.calc(roomId, start, end, usePackage, rate);
@@ -51,7 +54,8 @@ public class BookingService {
     }
 
     public List<Room> availableRooms(LocalDateTime start, LocalDateTime end) {
-        if (start == null || end == null || !end.isAfter(start)) throw new BizException("请选择正确的起止时间");
+        BusinessHours.requireBookingWindow(start, end);
+        storeStatusService.requireOpen();
         Set<Long> occupied = slotMapper.selectList(new LambdaQueryWrapper<BookingSlot>()
                         .ge(BookingSlot::getSlotStart, start).lt(BookingSlot::getSlotStart, end))
                 .stream().map(BookingSlot::getRoomId).collect(Collectors.toSet());
@@ -63,6 +67,7 @@ public class BookingService {
     public Booking create(LoginUser user, Map<String, Object> body) {
         Long lockRoomId = toLong(body.get("roomId"));
         if (lockRoomId == null) throw new BizException("请选择包厢");
+        storeStatusService.requireOpen();
         return seatLockService.execute(List.of(lockRoomId), 8000L, () -> createInternal(user, body));
     }
 
@@ -79,6 +84,7 @@ public class BookingService {
         if (start.getSecond() != 0 || start.getNano() != 0 || end.getSecond() != 0 || end.getNano() != 0
                 || start.getMinute() % 30 != 0 || end.getMinute() % 30 != 0)
             throw new BizException("订厢时间需为 30 分钟的整数倍");
+        BusinessHours.requireBookingWindow(start, end);
         boolean usePackage = Boolean.TRUE.equals(body.get("usePackage")) || "true".equals(String.valueOf(body.get("usePackage")));
         Room room = roomMapper.selectById(roomId);
         if (room == null) throw new BizException("包厢不存在");
@@ -222,6 +228,7 @@ public class BookingService {
         if (b0 == null) throw new BizException("订厢单不存在");
         if (user.isCustomer() && !Objects.equals(b0.getMemberId(), user.memberId())) throw new BizException("无权操作他人订单");
         if (b0.getStatus() != 0 && b0.getStatus() != 1) throw new BizException("仅未核销的订厢单可以改约");
+        storeStatusService.requireOpen();
         Long newRoomId = toLong(body.get("roomId"));
         if (newRoomId == null) newRoomId = b0.getRoomId();
         LocalDateTime start = Dates.parse(body.get("startTime") == null ? null : String.valueOf(body.get("startTime")));
@@ -230,6 +237,7 @@ public class BookingService {
         if (start.getSecond() != 0 || start.getNano() != 0 || end.getSecond() != 0 || end.getNano() != 0
                 || start.getMinute() % 30 != 0 || end.getMinute() % 30 != 0)
             throw new BizException("改约时间需为 30 分钟的整数倍");
+        BusinessHours.requireBookingWindow(start, end);
         if (!start.isAfter(LocalDateTime.now())) throw new BizException("改约时间必须晚于当前时间");
         final Long lockRoomId = newRoomId;
         List<Long> lockIds = new ArrayList<>(Arrays.asList(b0.getRoomId(), lockRoomId));
