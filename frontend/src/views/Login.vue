@@ -8,6 +8,7 @@
       <div class="mode-tabs">
         <button type="button" class="mode-tab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
         <button type="button" class="mode-tab" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
+        <button type="button" class="mode-tab" @click="goForgot">找回密码</button>
       </div>
 
       <!-- 登录 -->
@@ -21,9 +22,6 @@
           </el-form-item>
           <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="doLogin">登 录</el-button>
         </el-form>
-        <div class="form-links single">
-          <span @click="switchMode('register')">还没有账号？立即注册</span>
-        </div>
         <div class="demo">
           <div class="demo-title">演示账号（密码均为 123456）</div>
           <div class="flex">
@@ -58,7 +56,6 @@
         </el-form-item>
         <el-button type="primary" size="large" class="login-btn" :loading="submitting" @click="doRegister">注 册</el-button>
       </el-form>
-      <div v-if="mode === 'register'" class="form-links single"><span @click="switchMode('login')">已有账号？返回登录</span></div>
       <div class="mode-hint" v-if="mode === 'register'">
         注册即成为普通会员（1 级、无折扣），可在小程序与网页端订厢、充值、存茶。
       </div>
@@ -68,11 +65,12 @@
 
 <script setup>
 import { reactive, ref, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import api from '../api'
 
 const router = useRouter()
+const route = useRoute()
 const mode = ref('login')
 const loading = ref(false)
 const submitting = ref(false)
@@ -81,7 +79,7 @@ const countdown = ref(0)
 let codeTimer = null
 const PHONE_RE = /^1[3-9]\d{9}$/
 
-const loginForm = reactive({ account: '', password: '' })
+const loginForm = reactive({ account: route.query.phone ? String(route.query.phone) : '', password: '' })
 const regForm = reactive({ phone: '', code: '', nickname: '', password: '', confirm: '' })
 
 function fill(account) {
@@ -92,6 +90,11 @@ function fill(account) {
 function switchMode(next) {
   if (submitting.value || loading.value) return
   mode.value = next
+}
+
+function goForgot() {
+  if (submitting.value || loading.value) return
+  router.push('/forgot-password')
 }
 
 function applyLogin(data) {
@@ -215,10 +218,6 @@ h1 { font-size: 26px; line-height: 1.35; margin: 0 0 8px; color: #14524c; letter
 .code-row { display: flex; gap: 10px; width: 100%; }
 .code-row .el-input { flex: 1; min-width: 0; }
 .code-btn { flex: none; min-width: 128px; border-radius: 10px; font-size: 14px; }
-.form-links { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; font-size: 13px; color: #5b6d68; }
-.form-links.single { justify-content: center; margin-top: 16px; }
-.form-links span { cursor: pointer; color: #14524c; font-weight: 600; }
-.form-links span:hover { text-decoration: underline; }
 .mode-hint { margin-top: 18px; font-size: 12.5px; color: #7a8885; line-height: 1.7; text-align: center; }
 .demo { margin-top: 24px; padding-top: 18px; border-top: 1px dashed #d7e6e3; }
 .demo-title { font-size: 13px; color: #7a8885; margin-bottom: 10px; }
