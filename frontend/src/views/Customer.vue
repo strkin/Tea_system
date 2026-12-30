@@ -53,8 +53,40 @@
 
       <!-- 订包厢 -->
       <section v-show="tab === 'book'" class="tab-panel">
+        <div class="card rec-card" v-if="rec && rec.items && rec.items.length">
+          <div class="card-title">
+            <span>为你推荐 <span class="rec-badge">注意力机制</span>
+              <span class="muted" style="font-weight:400;font-size:12px"> · {{ rec.profile.coldStart ? '新客精选' : '基于你的消费偏好' }}</span>
+            </span>
+            <el-button size="small" round :loading="recLoading" @click="loadRecommendations(range?.[0])">刷新</el-button>
+          </div>
+          <p class="rec-desc">
+            {{ rec.profile.description }}
+            <span v-if="rec.profile.contextLabel" class="rec-ctx">已结合时段 {{ rec.profile.contextLabel }}</span>
+          </p>
+          <div class="rec-attn" v-if="rec.attentionFocus && rec.attentionFocus.length">
+            <span class="attn-label">历史注意力</span>
+            <span v-for="(a, i) in rec.attentionFocus" :key="i" class="attn-chip">{{ a.roomName }} {{ Math.round(a.weight * 100) }}%</span>
+            <span class="attn-note">权重越高越能代表你本次偏好（仅展示前 3 条）</span>
+          </div>
+          <div class="rec-grid">
+            <div v-for="it in rec.items" :key="it.roomId" class="rec-item" @click="bookRecommended(it)">
+              <div class="rec-top">
+                <div class="rec-name"><b>{{ it.roomName }}</b><span class="rec-type">{{ it.roomType }} · {{ it.capacity }} 人</span></div>
+                <span class="rec-match"><i>匹配</i>{{ it.match }}%</span>
+              </div>
+              <div class="rec-reason">{{ it.reason }}</div>
+              <div class="rec-tags"><span v-for="t in it.tags" :key="t" class="rec-tag">{{ t }}</span></div>
+              <div class="rec-foot">
+                <span class="muted">￥{{ it.priceFrom }} 起/时<span v-if="it.packagePrice"> · 包段 ￥{{ it.packagePrice }}/4h</span></span>
+                <span class="rec-go">预订 ›</span>
+              </div>
+            </div>
+          </div>
+          <p class="muted rec-note">点击推荐包厢将按当前所选时段 {{ range?.[0]?.slice(5, 16) }} ~ {{ range?.[1]?.slice(5, 16) }} 试算并预订；也可在下方自行选择其他时段与包厢。</p>
+        </div>
         <BookingStepper v-model="range" :rooms="availRooms" :searched="searched" :loading="searching"
-          @search="searchRooms" @select="openBook" />
+          :recommended-ids="recommendedIds" @search="searchRooms" @select="openBook" />
         <div class="card tip-card">
           <div class="tip-title">订厢小提示</div>
           <ul class="tips">
@@ -474,7 +506,27 @@ async function searchRooms() {
   try {
     availRooms.value = await api.get('/bookings/available', { params: { start: range.value[0], end: range.value[1] } })
     searched.value = true
+    loadRecommendations(range.value[0])
   } finally { searching.value = false }
+}
+
+// ---- 注意力机制推荐 ----
+const rec = ref(null), recLoading = ref(false)
+const recommendedIds = computed(() => (rec.value?.items || []).map(x => x.roomId))
+async function loadRecommendations(startTime) {
+  recLoading.value = true
+  try {
+    const params = { limit: 3 }
+    if (startTime) params.startTime = startTime
+    rec.value = await api.get('/recommendations/rooms', { params, silent: true })
+  } catch (e) { /* 推荐失败不影响正常订厢 */ }
+  finally { recLoading.value = false }
+}
+function bookRecommended(item) {
+  openBook({
+    id: item.roomId, roomNo: item.roomNo, roomName: item.roomName,
+    roomType: item.roomType, capacity: item.capacity, equipment: item.equipment, status: item.status
+  })
 }
 
 // ---- 预订 ----
@@ -707,7 +759,7 @@ function logout() { localStorage.clear(); router.push('/login') }
 function goService() { router.push({ path: '/customer/messages', query: { service: 1 } }) }
 
 onMounted(() => {
-  loadAll(); loadRooms(); loadCoupons(); loadTea(); loadPackages()
+  loadAll(); loadRooms(); loadCoupons(); loadTea(); loadPackages(); loadRecommendations()
   applyRouteQuery(route.query)
   tickTimer = setInterval(() => { nowTick.value = Date.now() }, 30000)
 })
@@ -751,6 +803,33 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
 .tab-panel { animation: fadeIn .2s ease; }
 @keyframes fadeIn { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
+.rec-card { background: linear-gradient(180deg, #f7fcfa, #ffffff); }
+.rec-badge { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 9px; background: #e2f4ef; color: #14655b; font-size: 11px; font-weight: 700; vertical-align: middle; }
+.rec-desc { margin: 0 0 8px; font-size: 12.5px; color: #4e625e; line-height: 1.7; }
+.rec-ctx { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 9px; background: #fff3e2; color: #a86a17; font-size: 11.5px; font-weight: 600; }
+.rec-attn { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.attn-label { font-size: 11.5px; color: #7a8885; }
+.attn-chip { font-size: 11.5px; padding: 2px 8px; border-radius: 9px; background: #edf7f5; border: 1px solid #d3eae5; color: #14524c; font-weight: 600; }
+.attn-note { font-size: 11px; color: #94a39f; }
+.rec-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rec-item { border: 1px solid #d5e9e4; border-radius: 12px; padding: 12px 12px 10px; background: #fff; cursor: pointer; transition: all .18s ease; display: flex; flex-direction: column; min-width: 0; }
+.rec-item:hover { border-color: #2f7a71; box-shadow: 0 6px 18px rgba(20, 82, 76, .12); transform: translateY(-2px); }
+.rec-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.rec-name { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.rec-name b { font-size: 16px; color: #14524c; }
+.rec-type { font-size: 11.5px; color: #7a8885; }
+.rec-match { flex: none; font-size: 15px; font-weight: 800; color: #1f8a76; white-space: nowrap; }
+.rec-match i { font-style: normal; font-size: 10.5px; font-weight: 500; color: #8aa19c; margin-right: 2px; }
+.rec-reason { margin-top: 7px; font-size: 12.5px; color: #3f5350; line-height: 1.6; flex: 1; }
+.rec-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.rec-tag { font-size: 10.5px; padding: 1px 7px; border-radius: 8px; background: #f0f8f6; color: #2f7a71; border: 1px solid #dcefeb; }
+.rec-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e2eeeb; font-size: 12px; }
+.rec-foot .muted { font-size: 11.5px; }
+.rec-go { color: #14524c; font-weight: 700; white-space: nowrap; }
+.rec-note { margin: 10px 0 0; font-size: 11.5px; line-height: 1.6; }
+@media (max-width: 768px) {
+  .rec-grid { grid-template-columns: 1fr; }
+}
 .tip-card { background: #f8fcfb; }
 .tip-title { font-size: 13px; font-weight: 700; color: #14524c; margin-bottom: 6px; }
 .tips { margin: 0; padding-left: 18px; color: #5f6f6c; font-size: 12.5px; line-height: 1.9; }

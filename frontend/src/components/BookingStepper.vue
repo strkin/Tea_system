@@ -38,9 +38,9 @@
         <p>这个时段没有空闲包厢了，换一个时间试试吧</p>
       </div>
       <div v-else class="pick-grid">
-        <div v-for="r in rooms" :key="r.id" class="pick-card" @click="$emit('select', r)">
+        <div v-for="r in rooms" :key="r.id" class="pick-card" :class="{ recommended: recommendedIds.includes(r.id) }" @click="$emit('select', r)">
           <div class="pick-top">
-            <b>{{ r.roomName }}</b>
+            <b>{{ r.roomName }}<span v-if="recommendedIds.includes(r.id)" class="rec-pill">为你推荐</span></b>
             <el-tag size="small" effect="plain" type="success">{{ r.roomType }}</el-tag>
           </div>
           <div class="pick-meta">可坐 {{ r.capacity }} 人</div>
@@ -64,7 +64,8 @@ const props = defineProps({
   modelValue: { type: Array, default: () => [] },
   rooms: { type: Array, default: () => [] },
   loading: Boolean,
-  searched: Boolean
+  searched: Boolean,
+  recommendedIds: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['update:modelValue', 'search', 'select'])
 
@@ -115,6 +116,8 @@ function applyQuick(q) {
 .pick-card { border: 1px solid #d9e8e5; border-radius: 12px; padding: 14px 14px 12px; background: #fbfdfd; cursor: pointer;
   transition: all .18s ease; display: flex; flex-direction: column; }
 .pick-card:hover { border-color: #2f7a71; box-shadow: 0 6px 18px rgba(20, 82, 76, .12); transform: translateY(-2px); }
+.pick-card.recommended { border-color: #7cc4b6; background: linear-gradient(180deg, #f1faf7, #ffffff); }
+.rec-pill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: #2f9a86; color: #fff; font-size: 10.5px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
 .pick-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pick-top b { font-size: 16px; color: #14524c; }
 .pick-meta { font-size: 13px; color: #3c4a47; margin-top: 8px; }
