@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 店铺营业状态：店长可让整个店铺进入休息状态（暂停新预订/改约/开台），也可随时恢复营业。
+ * 店铺营业状态：店长可让整个店铺进入停业状态（暂停新预订/改约/开台），也可随时恢复营业。
  * 营业时间固定为每日 08:00–22:00（见 BusinessHours）。
  */
 @Slf4j
@@ -48,12 +48,12 @@ public class StoreStatusService {
         return s.getIsOpen() == null || s.getIsOpen() == 1;
     }
 
-    /** 供订厢/改约/开台等写操作调用：休息中直接抛出业务异常 */
+    /** 供订厢/改约/开台等写操作调用：停业中直接抛出业务异常 */
     public void requireOpen() {
         if (!isOpen()) {
             StoreStatus s = get();
             String reason = s.getRestReason() == null || s.getRestReason().isBlank() ? "" : "（" + s.getRestReason() + "）";
-            throw new BizException("店铺当前休息中" + reason + "，暂停预订，恢复营业后再来预订吧");
+            throw new BizException("店铺当前停业中" + reason + "，暂停预订，恢复营业后再来预订吧");
         }
     }
 
@@ -74,7 +74,7 @@ public class StoreStatusService {
 
     @Transactional
     public Map<String, Object> update(LoginUser user, boolean open, String reason) {
-        if (user == null || !user.isManager()) throw new BizException(403, "仅店长可设置店铺营业/休息状态");
+        if (user == null || !user.isManager()) throw new BizException(403, "仅店长可设置店铺营业/停业状态");
         StoreStatus s = get();
         boolean wasOpen = s.getIsOpen() == null || s.getIsOpen() == 1;
         s.setIsOpen(open ? 1 : 0);
@@ -88,7 +88,7 @@ public class StoreStatusService {
         mapper.updateById(s);
         if (wasOpen != open) {
             logService.log(user, open ? "STORE_OPEN" : "STORE_REST", "STORE", ROW_ID,
-                    open ? "恢复店铺营业" : "店铺进入休息状态（暂停新预订）" + (cleanReason == null ? "" : "，原因：" + cleanReason));
+                    open ? "恢复店铺营业" : "店铺进入停业状态（暂停新预订）" + (cleanReason == null ? "" : "，原因：" + cleanReason));
         }
         return publicStatus();
     }

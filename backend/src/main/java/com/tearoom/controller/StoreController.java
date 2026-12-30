@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-/** 店铺营业状态与营业时间：顾客/员工可查看状态，仅店长可让店铺休息或恢复营业 */
+/** 店铺营业状态与营业时间：顾客/员工可查看状态，仅店长可让店铺停业或恢复营业 */
 @RestController
 @RequestMapping("/api/store")
 @RequiredArgsConstructor

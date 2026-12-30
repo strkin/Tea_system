@@ -1,7 +1,7 @@
 <template>
   <div class="dsf">
     <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD"
-      placeholder="选择某一天" clearable style="width:150px" @change="onDateChange" />
+      placeholder="选择日期" clearable style="width:150px" @change="onDateChange" />
     <el-time-select v-model="start" start="08:00" step="00:30" end="21:30"
       placeholder="开始时间" :disabled="!date" clearable style="width:132px" @change="onStartChange" />
     <span class="dsf-sep">至</span>

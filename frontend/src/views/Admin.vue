@@ -5,8 +5,8 @@
       <div class="user">
         <NotificationBell />
         <span>{{ roleName }}：{{ userName }}</span>
-        <span v-if="storeStatus.resting" style="background:#c74a4a;color:#fff;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700">店铺休息中</span>
-        <span v-if="canManage" class="link" @click="toggleStoreRest">{{ storeStatus.resting ? '恢复营业' : '店铺休息' }}</span>
+        <span v-if="storeStatus.resting" style="background:#c74a4a;color:#fff;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700">店铺停业中</span>
+        <span v-if="canManage" class="link" @click="toggleStoreRest">{{ storeStatus.resting ? '恢复营业' : '店铺停业' }}</span>
         <span class="link" @click="changePwdVisible = true">修改密码</span>
         <span class="link" @click="logout">退出登录</span>
       </div>
@@ -14,7 +14,7 @@
 
     <div class="page-wrap">
       <el-alert v-if="storeStatus.resting" type="warning" :closable="false" show-icon style="margin-bottom:12px"
-        title="店铺当前休息中：顾客端已暂停新预订、改约与开台；可点击右上角“恢复营业”恢复。" />
+        title="店铺当前停业中：顾客端已暂停新预订、改约与开台；可点击右上角“恢复营业”恢复。" />
       <el-tabs v-model="tab" @tab-change="onTabChange">
         <!-- ================= 运营台 ================= -->
         <el-tab-pane label="运营台" name="ops">
@@ -987,11 +987,11 @@ async function toggleStoreRest() {
       storeStatus.value = await api.put('/store/status', { resting: false })
       ElMessage.success('店铺已恢复营业')
     } else {
-      const { value } = await ElMessageBox.prompt('店铺将暂停新预订、改约与开台，已有订单和在用计时不受影响。可填写休息原因（选填）。', '店铺休息', {
-        confirmButtonText: '确认休息', cancelButtonText: '取消', inputPlaceholder: '选填：如设备检修、临时有事', type: 'warning'
+      const { value } = await ElMessageBox.prompt('店铺将暂停新预订、改约与开台，已有订单和在用计时不受影响。可填写停业原因（选填）。', '店铺停业', {
+        confirmButtonText: '确认停业', cancelButtonText: '取消', inputPlaceholder: '选填：如设备检修、临时有事', type: 'warning'
       })
       storeStatus.value = await api.put('/store/status', { resting: true, reason: (value || '').trim() })
-      ElMessage.success('店铺已进入休息状态')
+      ElMessage.success('店铺已进入停业状态')
     }
   } catch (e) { /* 取消操作不提示；接口错误由 api 拦截器处理 */ }
 }

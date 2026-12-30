@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 public class StoreStatus {
     @TableId(type = IdType.INPUT)
     private Long id;
-    /** 1 营业中 / 0 店铺休息中 */
+    /** 1 营业中 / 0 店铺停业中 */
     private Integer isOpen;
     private String restReason;
     private Long updatedBy;

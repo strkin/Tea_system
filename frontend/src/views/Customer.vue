@@ -14,7 +14,7 @@
 
     <main class="cust-main">
       <div v-if="storeStatus.resting" class="store-rest-banner">
-        <b>店铺休息中</b>：{{ storeStatus.reason || '门店临时休息，暂停新预订' }}；恢复营业后可继续预订，给您带来不便敬请谅解。
+        <b>店铺停业中</b>：{{ storeStatus.reason || '门店临时停业，暂停新预订' }}；恢复营业后可继续预订，给您带来不便敬请谅解。
       </div>
       <!-- 会员信息 -->
       <section class="wallet-card" v-if="member">
@@ -687,7 +687,7 @@ function elapsedClock(s) {
 // ---- 查询可订 ----
 const searched = ref(false), searching = ref(false), availRooms = ref([])
 async function searchRooms() {
-  if (storeStatus.value.resting) return ElMessage.warning('店铺当前休息中，暂停预订，恢复营业后再来吧')
+  if (storeStatus.value.resting) return ElMessage.warning('店铺当前停业中，暂停预订，恢复营业后再来吧')
   if (!range.value || range.value.length !== 2) return ElMessage.warning('请先选择日期和起止时间')
   searching.value = true
   try {
@@ -751,14 +751,14 @@ async function doQuote() {
   } finally { quoteLoading.value = false }
 }
 function openBook(room) {
-  if (storeStatus.value.resting) return ElMessage.warning('店铺当前休息中，暂停预订，恢复营业后再来吧')
+  if (storeStatus.value.resting) return ElMessage.warning('店铺当前停业中，暂停预订，恢复营业后再来吧')
   bookRoom.value = room; bookUsePkg.value = false
   quoteTime.value = null; quotePkg.value = null
   bookVisible.value = true
   doQuote()
 }
 async function createBooking() {
-  if (storeStatus.value.resting) return ElMessage.warning('店铺当前休息中，暂停预订，恢复营业后再来吧')
+  if (storeStatus.value.resting) return ElMessage.warning('店铺当前停业中，暂停预订，恢复营业后再来吧')
   booking.value = true
   try {
     const res = await api.post('/bookings', {
