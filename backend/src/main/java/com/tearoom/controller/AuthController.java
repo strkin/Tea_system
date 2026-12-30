@@ -63,6 +63,14 @@ public class AuthController {
         return Result.ok(authService.resetPassword(phone, code, newPassword));
     }
 
+    /** 已登录用户修改密码：body {oldPassword, newPassword}，成功后返回新 token（其他旧会话全部失效） */
+    @PostMapping("/change-password")
+    public Result<Map<String, Object>> changePassword(@RequestBody Map<String, Object> body) {
+        String oldPassword = body.get("oldPassword") == null ? null : String.valueOf(body.get("oldPassword"));
+        String newPassword = body.get("newPassword") == null ? null : String.valueOf(body.get("newPassword"));
+        return Result.ok(authService.changePassword(AuthContext.get(), oldPassword, newPassword));
+    }
+
     @PostMapping("/logout")
     public Result<Void> logout(HttpServletRequest request) {
         String auth = request.getHeader("Authorization");

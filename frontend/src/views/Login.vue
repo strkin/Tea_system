@@ -27,7 +27,7 @@
           </el-form-item>
           <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="doLogin">登 录</el-button>
         </el-form>
-        <div class="demo">
+        <div class="demo" v-if="isDev">
           <div class="demo-title">演示账号（密码均为 123456）</div>
           <div class="flex">
             <el-button size="small" @click="fill('manager')">店长 manager</el-button>
@@ -76,6 +76,8 @@ import api from '../api'
 
 const router = useRouter()
 const route = useRoute()
+// 生产构建不展示演示账号与初始密码，避免公开暴露登录凭据；本地开发（npm run dev）仍可用于快速调试
+const isDev = import.meta.env.DEV
 const mode = ref('login')
 const loading = ref(false)
 const submitting = ref(false)

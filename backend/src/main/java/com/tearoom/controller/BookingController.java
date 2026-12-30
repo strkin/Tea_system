@@ -3,7 +3,9 @@ package com.tearoom.controller;
 import com.tearoom.common.*;
 import com.tearoom.entity.Booking;
 import com.tearoom.entity.Room;
+import com.tearoom.mapper.BookingMapper;
 import com.tearoom.service.BookingService;
+import com.tearoom.service.PaymentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -16,6 +18,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class BookingController {
     private final BookingService bookingService;
+    private final BookingMapper bookingMapper;
+    private final PaymentService paymentService;
 
     @GetMapping("/available")
     public Result<List<Room>> available(@RequestParam String start, @RequestParam String end) {
@@ -42,8 +46,20 @@ public class BookingController {
 
     @PostMapping("/{id}/pay")
     public Result<Booking> pay(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
-        String method = body == null || body.get("payMethod") == null ? "ONLINE" : String.valueOf(body.get("payMethod"));
-        return Result.ok(bookingService.pay(id, method, AuthContext.get()));
+        String method = body == null || body.get("payMethod") == null ? "ONLINE"
+                : String.valueOf(body.get("payMethod")).trim().toUpperCase();
+        LoginUser user = AuthContext.get();
+        // 员工在运营台代客收款/余额支付保持原流程；顾客网页端在线支付统一走支付单（生成支付记录、退款可追踪）
+        if (!user.isCustomer() || "WALLET".equals(method)) {
+            return Result.ok(bookingService.pay(id, method, user));
+        }
+        if (!Boolean.TRUE.equals(paymentService.config().get("mock"))) {
+            throw new BizException("当前支付通道不支持网页端在线支付，请使用微信小程序支付或选择储值余额支付");
+        }
+        Map<String, Object> order = paymentService.createOrder(user,
+                Map.of("bizType", "BOOKING", "bizId", id, "channel", "NATIVE"));
+        paymentService.mockPay(user, String.valueOf(order.get("payNo")));
+        return Result.ok(bookingService.enrichOne(bookingMapper.selectById(id)));
     }
 
     @PostMapping("/{id}/reschedule")

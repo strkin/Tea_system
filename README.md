@@ -64,6 +64,8 @@ java -jar target/tea-room-backend-1.0.0.jar
 
 ### 演示账号（密码均为 `123456`）
 
+> 为保障实际使用安全，生产构建的登录页不再公开展示演示账号快捷入口与初始密码（仅本地开发 `npm run dev` 可见）；员工管理页也不再展示初始密码提示。以下账号用于验收演示与技术核对。
+
 | 角色 | 账号 | 说明 |
 | --- | --- | --- |
 | 店长 | `manager` | 可维护包厢、价格规则、会员充值、发券、店长减免、查看统计与操作日志、触发提醒检查 |
@@ -92,9 +94,10 @@ npm run build
 | 模块 | 完成情况 |
 | --- | --- |
 | 登录与权限 | 员工账号 / 会员手机号登录，Token 鉴权，员工分为**店长 / 店员 / 客服**三类（`STORE_MANAGER` / `CLERK` / `CUSTOMER_SERVICE`），顾客为独立角色；顾客数据按本人隔离，价格、包厢、发券、店长减免、日志查询、员工管理按角色限制；客服账号登录后直达消息中心 |
+| 账号安全与密码管理 | 密码使用 **PBKDF2WithHmacSHA256 + 随机盐 + 12 万次迭代**存储，旧版静态盐 SHA-256 账号在登录成功后自动升级为 PBKDF2；登录会话保存于 **Redis（默认 7 天有效期、每次访问自动续期）**，后端重启不会掉线，退出登录、修改密码、重置密码即时失效；同一账号连续登录失败 5 次临时锁定 15 分钟（可用 `AUTH_TOKEN_TTL_DAYS`、`AUTH_LOGIN_MAX_FAILURES`、`AUTH_LOGIN_LOCK_MINUTES` 环境变量调整）；已登录员工与顾客可自助**修改密码**（校验原密码，成功后注销该账号全部旧会话并保持当前设备登录）；店长可在员工管理中为其他员工**重置密码**（同时解除登录锁定）；运营台与消息中心顶栏、顾客端顶栏均提供修改密码/改密入口；生产构建登录页与员工管理页不再展示演示账号、初始密码 |
 | 注册与找回密码（网页端） | 顾客可在网页登录页与小程序登录页**自助注册**（手机号 + 短信验证码 + 昵称选填 + 密码），注册成功自动登录（小程序同时自动绑定当前微信，之后可一键登录）；网页登录页顶部为“登录 / 注册 / 找回密码”三个按钮，按钮下方不再放置冗余文字链接；点击“找回密码”进入独立页面 `/forgot-password`，通过注册手机号验证码设置新密码，重置成功后返回登录页并自动预填手机号，旧登录 token 失效。验证码存 Redis（5 分钟有效、60 秒重发限制、连续输错 5 次作废、一次性使用）；新会员默认 1 级、无折扣、零余额；员工账号仍由店长在员工管理中创建，不走公开注册。小程序登录页暂不提供找回密码入口 |
-| 员工管理（仅店长） | “员工管理”标签页展示全部员工（登录账号、姓名、类别标签、手机号、状态；内置 1 名店长、10 名店员、3 名客服，共 14 个员工账号），可**新增员工**（类别可选店员 / 客服 / 店长，初始密码默认 123456；新增客服须填写手机号并显示在姓名后）与**启用 / 停用**（不能停用自己，停用后无法登录）；新增与启停写入操作日志 |
-| 包厢管理 | 包厢档案增改、启用/维护状态、实时占用状态卡片；按星期类型与闲时/忙时配置分时单价、包段价、阶梯加收、起步价、最低消费 |
+| 员工管理（仅店长） | “员工管理”标签页展示全部员工（登录账号、姓名、类别标签、手机号、状态；内置 1 名店长、10 名店员、3 名客服，共 14 个员工账号），可**新增员工**（类别可选店员 / 客服 / 店长，初始密码默认 123456；新增客服须填写手机号并显示在姓名后）、**启用 / 停用**（不能停用自己，停用后无法登录）与**重置员工密码**（重置后该员工旧登录会话全部失效并解除登录锁定；不能重置自己）；新增、启停与重置密码写入操作日志 |
+| 包厢管理 | 包厢档案增改、启用/维护状态、实时占用状态卡片（每 3 秒自动刷新，页面不可见时暂停）；按星期类型与闲时/忙时配置分时单价、包段价、阶梯加收、起步价、最低消费 |
 | 消息内容审核（公序良俗） | 所有聊天消息（顾客 ↔ 客服、同事会话）发送前经 `ContentAuditService` 审核：文本归一化（全角转半角、转小写、去除空格/符号，防止“傻 逼 / 傻*逼”等绕过）后匹配 8 类敏感词库与正则（辱骂侮辱、色情低俗、暴力威胁、赌博毒品、违规广告、封建迷信、歧视言论、违法违规）；命中后**拒绝发送**（业务码 `422`，消息不落库、会话摘要不变），返回警告文案“消息未发送：内容包含「XX」类不当信息，违背公序良俗，请文明发言。”并写入 `t_message_audit` 拦截记录。顾客端/员工端消息中心收到 422 时弹出 **“消息审核警告”** 弹窗并在输入框上方保留黄色警告条与草稿（便于修改后重发），编辑草稿或切换会话自动清除；店长在运营台“统计报表”页可查看 **消息审核记录**（分页展示时间、发送人及身份、违规类别、命中词、消息原文、处理结果），接口 `GET /api/audit/messages` 仅店长可访问 |
 | 列表条件查询 | 运营台「订厢单」支持按关键词（单号 / 顾客 / 手机号 / 包厢 / 入场码）、状态（待支付 / 已支付 / 已核销 / 已完成 / 已取消 / 已爽约）、包厢、使用日期范围组合筛选；「账单记录」支持按关键词（账单号 / 订厢单号 / 顾客 / 手机号 / 包厢）、支付方式（在线支付 / 储值余额）、结算日期范围组合筛选；筛选即时生效并与分页联动（条件变化自动回到第 1 页，显示“筛选结果 X / 全部 Y”），支持一键“重置”，无结果时给出空态提示 |
 | 列表分页 | 运营台「订厢单」（10 条/页）「账单记录」「会员档案」「存茶记录」「操作日志」（最多加载最近 200 条）「员工账号」与顾客端「我的订厢单」「我的账单」「我的存茶」「优惠券」「储值流水」「取用流水」、消息中心会话列表（8 条/页）均支持分页（`components/AppPager.vue` + `utils/usePager.js`）：显示总条数、每页条数切换、页码、上一页/下一页与跳页；数据变化导致页码越界时自动回到最后一页；移动端（≤640px）自动收起为紧凑的上一页/页码/下一页 |
@@ -108,7 +111,7 @@ npm run build
 | 存茶台账 | 寄存登记、自动罐号、剩余量自动扣减、按克取用（超量拦截）、取用流水、临期 / 过期提醒；**顾客可自助寄存茶叶**（在线填写茶名、品类、重量、寄存日期、保质期，提交后自动分配罐号并生成到期日与消息通知）；**续存、取回、报损、盘点**（盘点按账面与实盘差异生成调整流水，剩余量恒等于入库减累计取用/调整） |
 | 消息通知与会话中心 | 站内消息：订厢成功、支付成功、取消退款、**改约成功**、开台、续时、换厢、结算完成、**爽约提醒**、**待支付超时自动取消**、**预订功能受限**、充值到账、储值余额不足、存茶登记、存茶临期/过期；定时任务：**待支付超时自动取消**、开场前 30 分钟提醒、释放前 15 分钟提醒（顾客+店员）、超时自动标记并提醒、存茶临期提醒、**迟到爽约自动处理与信用限制**；消息按业务对象聚合为**会话**（同一订厢单的订厢→支付→开台→续时→结算消息归为一个会话，存茶按罐、账户按会员），顶栏“消息”进入消息中心：桌面端左列表右详情、移动端列表→会话详情页（按日分隔的对话气泡、打开即已读、按会话类型提供“查看我的订厢单 / 查看我的存茶 / 去充值 / 前往运营台处理”等跳转）；运营台可“立即检查提醒” |
 | 客服会话（顾客 ↔ 客服 / 员工 ↔ 员工） | 顾客端顶栏提供“联系客服”，消息中心空状态也有入口：进入自己专属的客服会话，可直接发文字消息，客服回复会出现在同一对话中（气泡区分“我”与“客服 · 姓名（电话）”），未读计入消息铃铛角标；**仅客服（`CUSTOMER_SERVICE`）**可在消息中心查看并回复顾客会话（显示顾客昵称与手机号、未读红点），**顾客发给客服的消息只有客服能看到**：店长/店员在会话列表、对话详情、未读角标和通讯录中都看不到顾客客服会话（直接访问返回 403）；**“＋ 发起会话”**：**客服与店员（及店长）之间可互相发起同事会话**（仅双方可见）；弹窗支持按**角色名（客服 / 店员 / 店长）、姓名、手机号**搜索同事；**仅客服**还能切换到“联系顾客”，按姓名/手机号搜索并主动联系顾客（进入该顾客的客服会话），店长/店员不能联系顾客；发送支持 Enter 发送 / Shift+Enter 换行，打开会话即已读，对话 4 秒、会话列表 5 秒自动刷新；**发出的消息显示已读/未读状态**（按对方已读游标计算：顾客会话看客服/顾客是否已读，同事会话看对方是否已读，对方打开会话后 4 秒内自动变“已读”；网页端与小程序均展示）；**客服登录后的消息中心只显示与顾客、同事的会话**，不展示系统运营通知（`/api/notifications/**` 对客服返回空，铃铛未读只计客服会话，客服点击“全部已读”不会影响其他人的运营通知）；越权访问他人会话返回 403。**所有客服姓名后统一显示联系电话**：顾客端与员工端消息气泡、员工“发起会话”通讯录、同事会话标题、员工管理列表均显示为 `客服姓名（手机号）`；顾客端客服会话标题/消息列表显示为 `在线客服（客服电话）`（取启用中的客服员工手机号）；新增客服时手机号为必填项 |
-| 微信小程序与统一支付 | **原生微信小程序**（`miniprogram/`）：微信一键登录 + 首次绑定手机号密码、会员概览与未读角标、日期/时间独立选择订厢、分时/包段双价（更省默认选中）、统一支付、订单列表/取消、客服会话与通知、储值充值、我的存茶。**统一支付层（当前仅模拟支付，不接入真实支付系统）**：`PaymentGateway` 支付通道接口 + 默认 `MockPaymentGateway`（`payment.provider=mock`），统一支付单 `t_payment_order` 与退款单 `t_payment_refund`，支持订厢支付（BOOKING）/储值充值（RECHARGE）、JSAPI/NATIVE 渠道、取消订厢与改约退差退款、支付成功幂等履约（`PaymentSuccessService`）；**真实支付预留接口**：新增 `PaymentGateway` 实现（预下单/查单/关单/退款/前端调起参数/回调验签）并切换 `payment.provider` 即可接入，接口协议、`prepay_id/code_url` 字段与 `mock=false + payParams` 分支均已预留，详见 `docs/微信小程序与支付接入说明.md` |
+| 微信小程序与统一支付 | **原生微信小程序**（`miniprogram/`）：微信一键登录 + 首次绑定手机号密码、会员概览与未读角标、日期/时间独立选择订厢、分时/包段双价（更省默认选中）、统一支付、订单列表/取消、客服会话与通知、储值充值、我的存茶。**统一支付层（当前仅模拟支付，不接入真实支付系统）**：`PaymentGateway` 支付通道接口 + 默认 `MockPaymentGateway`（`payment.provider=mock`），统一支付单 `t_payment_order` 与退款单 `t_payment_refund`，支持订厢支付（BOOKING）/储值充值（RECHARGE）、JSAPI/NATIVE 渠道、取消订厢与改约退差退款、支付成功幂等履约（`PaymentSuccessService`）；**真实支付预留接口**：新增 `PaymentGateway` 实现（预下单/查单/关单/退款/前端调起参数/回调验签）并切换 `payment.provider` 即可接入，接口协议、`prepay_id/code_url` 字段与 `mock=false + payParams` 分支均已预留，详见 `docs/微信小程序与支付接入说明.md`。**顾客网页端订厢在线支付与自助充值也已统一进入支付单与模拟支付通道**（生成支付记录，取消订厢自动生成退款单）；运营台包厢状态刷新为每 3 秒一次，避免高频轮询拖垮服务 |
 | 操作日志 | 包厢与价格规则变更、充值、发券、改约、取消、人工减免、结算、存茶续存/取回/报损/盘点等写入 `t_operation_log`；店长可在统计报表页查看最近 30 条、接口 `GET /api/logs` |
 | 营业统计 | 营收、订单数、客单价、储值消耗、复购率、每日营收、包厢利用率、分时段热度，ECharts 图表 |
 | 运营规则与会员信用 | 新增 `t_sys_config`，9 项规则可在“包厢与价格 → 运营规则”由店长修改并立即生效：待支付超时分钟数、全额/半额退款提前小时数、半额档退款比例、开场前提醒分钟、释放前提醒分钟、迟到保留分钟、爽约限制次数（0 为不限）、限制预订天数；会员累计爽约达到限制次数后自动禁止预订 N 天（`t_member.no_show_count`、`blacklist_until`），店长可“解除限制”并清零爽约次数；规则修改、自动取消、自动爽约与解除限制均写入操作日志 |
@@ -153,7 +156,7 @@ python scripts/seed_demo_data_more.py   # 第二批：新增 5 间包厢（6~10�
 
 ## 仍未完成或简化处理的部分
 
-- **支付（不接入真实支付，仅预留接口）**：按要求不接入微信支付、支付宝等任何真实支付系统，`/api/pay/**` 全部由 `MockPaymentGateway` 模拟通道处理（`mock-pay` 即时成功、退款即时成功，不产生真实资金流）；真实支付仅通过 `PaymentGateway` 接口预留扩展点（预下单/查单/关单/退款/前端调起参数/异步回调解析），接入时新增实现类并切换 `payment.provider` 即可，不改业务层、接口协议、数据库表与小程序调用方式，仓库中不包含任何真实支付商的签名/证书/回调验签代码。网页端旧 `POST /api/bookings/{id}/pay` 在线支付与旧 `/api/members/me/recharge` 仍为原有演示模拟逻辑，网页端储值余额支付不受影响。
+- **支付（不接入真实支付，仅预留接口）**：按要求不接入微信支付、支付宝等任何真实支付系统，`/api/pay/**` 全部由 `MockPaymentGateway` 模拟通道处理（`mock-pay` 即时成功、退款即时成功，不产生真实资金流）；真实支付仅通过 `PaymentGateway` 接口预留扩展点（预下单/查单/关单/退款/前端调起参数/异步回调解析），接入时新增实现类并切换 `payment.provider` 即可，不改业务层、接口协议、数据库表与小程序调用方式，仓库中不包含任何真实支付商的签名/证书/回调验签代码。顾客网页端订厢在线支付（`POST /api/bookings/{id}/pay` `payMethod=ONLINE`）与自助充值（`POST /api/members/me/recharge`）已统一走 `PaymentService`/`PaymentGateway` 生成支付单与退款单（当前为模拟通道即时成功）；员工在运营台代客收款与网页端储值余额支付保持原有逻辑。自助选茶订单的在线支付目前仍为模拟支付逻辑，未纳入统一支付单。
 - **即时通讯**：文字消息采用 1~5 秒轮询刷新，未引入 WebSocket 长连接；不支持语音/视频通话；图片、文件、快捷话术等富媒体消息未支持。
 - **短信通道与站内通知**：验证码服务默认使用**演示模式**（`SMS_MOCK_ENABLED=true`）：不真正发短信，验证码通过接口 `devCode` 返回并自动填入页面，同时写入后端日志；接入阿里云/腾讯云等真实短信网关需实现 `SmsSender` 并关闭演示模式（关闭后当前代码会提示短信通道未配置，避免假发送）。站内通知仍仅支持 `t_notification`，短信、微信模板消息未接入。
 - **多门店 / 加盟管控**：系统面向单店与小型连锁，未做多门店数据隔离与总部管控。
@@ -162,7 +165,7 @@ python scripts/seed_demo_data_more.py   # 第二批：新增 5 间包厢（6~10�
 
 ## 关键接口（节选）
 
-- `POST /api/auth/login` 员工账号 / 会员手机号密码登录；`POST /api/auth/wx-login` 微信小程序登录与首次手机号绑定（`{code, phone?, password?}`，未绑定返回 `needBind:true`）；`POST /api/auth/sms/send` 发送验证码（`{phone, scene:"REGISTER"|"RESET"}`，演示模式返回 `devCode`）；`POST /api/auth/register` 会员注册（`{phone, code, password, nickname?}`，成功自动登录返回 token 与会员信息）；`POST /api/auth/password/reset` 找回密码（`{phone, code, newPassword}`，成功后旧 token 失效；网页独立找回密码页 `/forgot-password` 调用）
+- `POST /api/auth/login` 员工账号 / 会员手机号密码登录；`POST /api/auth/wx-login` 微信小程序登录与首次手机号绑定（`{code, phone?, password?}`，未绑定返回 `needBind:true`）；`POST /api/auth/sms/send` 发送验证码（`{phone, scene:"REGISTER"|"RESET"}`，演示模式返回 `devCode`）；`POST /api/auth/register` 会员注册（`{phone, code, password, nickname?}`，成功自动登录返回 token 与会员信息）；`POST /api/auth/password/reset` 找回密码（`{phone, code, newPassword}`，成功后旧 token 失效；网页独立找回密码页 `/forgot-password` 调用）；`POST /api/auth/change-password` 已登录用户修改密码（`{oldPassword, newPassword}`，返回新 token，旧会话全部失效）
 - `GET /api/rooms`、`POST/PUT /api/rooms`、`GET /api/rooms/{id}/price`、`POST /api/rooms/{id}/rules`、`PUT /api/rooms/{id}/package` 包厢与价格
 - `GET /api/bookings/available`、`POST /api/bookings/quote`、`POST /api/bookings`、`POST /api/bookings/{id}/pay`、`POST /api/bookings/{id}/reschedule`、`POST /api/bookings/{id}/cancel`
 - `POST /api/sessions/checkin`、`GET /api/sessions/active`、`POST /api/sessions/{id}/leave`、`POST /api/sessions/{id}/return`、`GET /api/sessions/{id}/extend-info`、`POST /api/sessions/{id}/extend`、`POST /api/sessions/{id}/change-room`、`POST /api/sessions/{id}/checkout`（可带 `couponId`、`manualDiscount`、`adjustReason`）
@@ -175,7 +178,7 @@ python scripts/seed_demo_data_more.py   # 第二批：新增 5 间包厢（6~10�
 - `GET /api/stats/overview?from=&to=`、`GET /api/logs?limit=30`（店长）
 - `GET /api/recommendations/rooms?memberId=&startTime=&limit=`（注意力机制包厢推荐：顾客返回本人结果，员工可传 `memberId`；`startTime` 为意向到店时间用于场景注意力；`limit` 默认 3；返回 `profile` 画像、`attentionFocus` 历史注意力权重与 `items` 推荐列表（含 `match`、`reason`、`tags`、`factors`、`priceFrom`、`packagePrice`））
 - `GET /api/notifications/conversations`（会话列表；客服角色返回空，只保留聊天会话）、`GET /api/notifications/conversation?bizType=&bizId=`（会话详情，打开即标已读）、`GET /api/notifications`、`GET /api/notifications/unread-count`（系统通知未读 + 客服会话未读；客服角色只计客服会话未读）、`POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`、`POST /api/notifications/run-tasks`（员工触发一轮检查，返回待支付超时取消/开场提醒/释放提醒/超时/存茶临期/爽约数量）
-- `GET /api/staff`、`POST /api/staff`、`PUT /api/staff/{id}/status`（仅店长：员工列表 / 新增员工 / 启用停用）
+- `GET /api/staff`、`POST /api/staff`、`PUT /api/staff/{id}/status`、`PUT /api/staff/{id}/password`（仅店长：员工列表 / 新增员工 / 启用停用 / 重置员工密码 `{password}`，重置后旧会话失效并解除登录锁定）
 - `GET /api/chat/conversations`（会话列表，含未读数：客服返回全部顾客会话+自己参与的同事会话；店长/店员仅返回自己参与的同事会话）、`POST /api/chat/service`（顾客进入自己的客服会话，不存在则创建）、`POST /api/chat/conversations`（员工发起会话：`{type:"INTERNAL",staffId}` 发起同事会话（所有员工可用，含客服↔店员↔店长）；`{type:"SERVICE",memberId}` 联系顾客（仅客服，其他员工返回 403））、`GET /api/chat/conversations/{id}`（对话详情，打开即标已读；本人发出的消息返回 `read` 已读/未读标记；非客服访问顾客会话返回 403）、`POST /api/chat/conversations/{id}/messages`（发送文字消息；内容审核不通过时返回 `422` 与警告文案，消息不发送并写入 `t_message_audit`）、`POST /api/chat/read-all`、`GET /api/chat/contacts`（员工：返回其他员工列表（含角色、手机号，供按角色/姓名/手机号搜索）；客服额外返回顾客列表）
 - `GET /api/audit/messages?limit=`（仅店长：最近被审核拦截的消息记录，`limit` 1~200 默认 50）
 - `GET /api/store-tea/items`（店内茶品与库存，顾客仅见上架茶品，员工见全部，含 `servings`/`stockStatus`）、`POST /api/store-tea/items`、`PUT /api/store-tea/items/{id}`（员工：新增/编辑/上下架）、`POST /api/store-tea/items/{id}/stock-in`（入库 `{grams,remark}`）、`POST /api/store-tea/items/{id}/inventory`（盘点 `{actualGrams,remark}`）、`POST /api/store-tea/items/{id}/loss`（报损 `{grams,remark}`）、`GET /api/store-tea/items/{id}/logs`（库存流水）

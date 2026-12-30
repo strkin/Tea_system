@@ -10,6 +10,7 @@ import com.tearoom.common.Result;
 import com.tearoom.entity.Staff;
 import com.tearoom.mapper.StaffMapper;
 import com.tearoom.service.OperationLogService;
+import com.tearoom.service.AuthService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,6 +26,7 @@ import java.util.Set;
 public class StaffController {
     private final StaffMapper staffMapper;
     private final OperationLogService logService;
+    private final AuthService authService;
 
     public static final String ROLE_MANAGER = "STORE_MANAGER";
     public static final String ROLE_CLERK = "CLERK";
@@ -87,6 +89,15 @@ public class StaffController {
         staffMapper.updateById(s);
         logService.log(user, "STAFF_STATUS", "STAFF", s.getId(), (status == 1 ? "启用" : "停用") + roleName(s.getRole()) + "：" + s.getStaffName());
         return Result.ok(s);
+    }
+
+    /** 店长重置其他员工登录密码：该员工全部旧会话立即失效 */
+    @PutMapping("/{id}/password")
+    public Result<Map<String, Object>> resetPassword(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        LoginUser user = AuthContext.get();
+        requireManager();
+        String password = body == null || body.get("password") == null ? null : String.valueOf(body.get("password"));
+        return Result.ok(authService.adminResetStaffPassword(user, id, password));
     }
 
     private String str(Object o) {

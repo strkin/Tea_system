@@ -8,6 +8,7 @@ import com.tearoom.entity.WalletTransaction;
 import com.tearoom.mapper.MemberMapper;
 import com.tearoom.service.WalletService;
 import com.tearoom.service.OperationLogService;
+import com.tearoom.service.PaymentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,6 +24,7 @@ public class MemberController {
     private final MemberMapper memberMapper;
     private final WalletService walletService;
     private final OperationLogService logService;
+    private final PaymentService paymentService;
 
     private void requireStaff() {
         if (AuthContext.get().isCustomer()) throw new BizException(403, "无权访问");
@@ -53,16 +55,22 @@ public class MemberController {
         return Result.ok(WalletService.rechargePackages());
     }
 
-    /** 顾客自助充值（演示环境为模拟在线支付） */
+    /** 顾客自助充值：统一走支付单与模拟支付通道，生成支付记录与充值流水 */
     @PostMapping("/me/recharge")
     public Result<Member> selfRecharge(@RequestBody Map<String, Object> body) {
         LoginUser u = AuthContext.get();
         if (u.memberId() == null) throw new BizException("当前账号不是会员");
+        if (!Boolean.TRUE.equals(paymentService.config().get("mock"))) {
+            throw new BizException("当前支付通道不支持网页端自助充值，请使用微信小程序或到店充值");
+        }
         BigDecimal amount = Params.toDec(body.get("amount"));
-        Member m = walletService.selfRecharge(u.memberId(), amount);
+        Map<String, Object> order = paymentService.createOrder(u,
+                Map.of("bizType", "RECHARGE", "amount", amount, "channel", "NATIVE"));
+        paymentService.mockPay(u, String.valueOf(order.get("payNo")));
+        Member m = memberMapper.selectById(u.memberId());
         logService.log(u, "SELF_RECHARGE", "MEMBER", u.memberId(),
                 "会员自助充值本金 " + amount + "，赠送 " + WalletService.giftOf(amount));
-        return Result.ok(memberMapper.selectById(m.getId()));
+        return Result.ok(m);
     }
 
     @GetMapping("/{id}/transactions")

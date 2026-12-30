@@ -6,6 +6,7 @@
         <div class="cust-head-actions">
           <button class="head-link head-service" @click="goService">联系客服</button>
           <NotificationBell />
+          <button class="head-link" @click="changePwdVisible = true">修改密码</button>
           <button class="head-link" @click="logout">退出</button>
         </div>
       </div>
@@ -541,6 +542,7 @@
       </template>
     </el-dialog>
 
+    <ChangePasswordDialog v-model="changePwdVisible" />
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
@@ -557,11 +559,13 @@ import DateTimeField from '../components/DateTimeField.vue'
 import DateTimeRange from '../components/DateTimeRange.vue'
 import { defaultRange, nowStr, parseLocal } from '../utils/datetime'
 import AppPager from '../components/AppPager.vue'
+import ChangePasswordDialog from '../components/ChangePasswordDialog.vue'
 import { usePager } from '../utils/usePager'
 
 const router = useRouter()
 const route = useRoute()
 const tab = ref('book')
+const changePwdVisible = ref(false)
 const member = ref(null)
 const range = ref(defaultRange(2))
 const rooms = ref([])

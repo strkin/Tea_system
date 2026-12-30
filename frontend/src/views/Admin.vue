@@ -6,6 +6,7 @@
         <NotificationBell />
         <span class="link" @click="$router.push('/admin/messages')">{{ role === 'CUSTOMER_SERVICE' ? '客服消息' : '消息中心' }}</span>
         <span>{{ roleName }}：{{ userName }}</span>
+        <span class="link" @click="changePwdVisible = true">修改密码</span>
         <span class="link" @click="logout">退出登录</span>
       </div>
     </div>
@@ -22,7 +23,7 @@
             <div class="ops-stat"><div class="num">{{ opsSummary.todayRevenue }}</div><div class="lab">今日实收（元）</div></div>
           </div>
           <div class="card">
-            <div class="card-title">包厢实时状态 <span class="muted">空闲可预订 · 在用计费中 · 每 0.001 秒自动刷新
+            <div class="card-title">包厢实时状态 <span class="muted">空闲可预订 · 在用计费中 · 每 3 秒自动刷新
               <el-button size="small" style="margin-left:8px" @click="runNotifyTasks">立即检查提醒</el-button></span></div>
             <div class="room-grid">
               <div v-for="r in rooms" :key="r.id" class="room-card" :class="{ use: r.status === 2, fix: r.status === 3 }">
@@ -519,15 +520,16 @@
                   <el-tag size="small" round :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '停用' }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" min-width="120">
+              <el-table-column label="操作" min-width="210">
                 <template #default="{ row }">
                   <el-button v-if="row.id !== currentStaffId" size="small" round :type="row.status === 1 ? 'danger' : 'success'" plain @click="toggleStaff(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
+                  <el-button v-if="row.id !== currentStaffId" size="small" round plain @click="resetStaffPassword(row)">重置密码</el-button>
                   <span v-else class="muted">当前账号</span>
                 </template>
               </el-table-column>
             </el-table>
             <AppPager v-model:page="staffPager.page" v-model:size="staffPager.size" :total="staffPager.total" />
-            <p class="muted mt8">演示账号：店长 manager / 店员 clerk（及 clerk02 ~ clerk10）/ 客服 kefu（及 kefu02、kefu03），初始密码均为 123456。</p>
+            <p class="muted mt8">员工登录密码请妥善保管并定期更换；如员工忘记密码，可由店长在此为其重置（重置后该员工全部旧登录会话失效）。</p>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -940,6 +942,7 @@
       </el-table>
     </el-dialog>
 
+    <ChangePasswordDialog v-model="changePwdVisible" />
     <BillDialog v-model="billVisible" :bill="currentBill" />
   </div>
 </template>
@@ -955,6 +958,7 @@ import NotificationBell from '../components/NotificationBell.vue'
 import DateTimeRange from '../components/DateTimeRange.vue'
 import DateTimeField from '../components/DateTimeField.vue'
 import AppPager from '../components/AppPager.vue'
+import ChangePasswordDialog from '../components/ChangePasswordDialog.vue'
 import { usePager } from '../utils/usePager'
 
 const router = useRouter()
@@ -967,6 +971,7 @@ const currentStaffId = Number(localStorage.getItem('tea_user_id') || 0)
 const roleLabel = r => ({ STORE_MANAGER: '店长', CLERK: '店员', CUSTOMER_SERVICE: '客服' }[r] || r)
 const roleTag = r => ({ STORE_MANAGER: 'warning', CLERK: 'info', CUSTOMER_SERVICE: 'success' }[r] || 'info')
 const staffDisplayName = row => row.role === 'CUSTOMER_SERVICE' && row.phone ? `${row.staffName}（${row.phone}）` : row.staffName
+const changePwdVisible = ref(false)
 
 const initTab = String(route.query.tab || 'ops')
 const tab = ref(['ops', 'rooms', 'members', 'tea', 'teaStore', 'stats', 'staff'].includes(initTab) && (initTab !== 'staff' || canManage) ? initTab : 'ops')
@@ -996,11 +1001,11 @@ if (tab.value === 'rooms' && canManage) loadConfigs()
 if (tab.value === 'staff' && canManage) loadStaff()
 if (tab.value === 'teaStore') loadStoreAll()
 
-// ---- 包厢状态自动刷新：间隔 0.001 秒（1ms） ----
-// 采用「上一次完成后立即排下一次」的非叠加方式：同一时刻最多 1 个请求在途，不会堆积请求。
-// 浏览器对深层嵌套定时器有最小 4ms 钳制，因此实际频率 ≈ 1 / (请求耗时 + 1ms)，是浏览器下能达到的最高刷新频率。
+// ---- 包厢状态自动刷新：间隔 3 秒 ----
+// 采用「上一次完成后延迟下一次」的非叠加方式：同一时刻最多 1 个请求在途，不会堆积请求。
+// 3 秒间隔兼顾实时性与服务器/数据库负载（原先 1ms 高频轮询会产生每秒数百次请求，现实部署不可持续）。
 // 仅在「运营台」标签页且页面可见时轮询，离开标签页或切到后台自动暂停；数据无变化时不触发重新渲染。
-const ROOM_STATUS_POLL_MS = 1
+const ROOM_STATUS_POLL_MS = 3000
 let roomPollTimer = null
 let roomPollDisposed = false
 let roomSnapshot = ''
@@ -1108,6 +1113,31 @@ async function toggleStaff(row) {
   await api.put(`/staff/${row.id}/status`, { status: next })
   ElMessage.success(next === 1 ? '已启用' : '已停用')
   await loadStaff()
+}
+async function resetStaffPassword(row) {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      `为员工「${row.staffName}（${row.username}）」设置新密码，重置后其旧登录状态将全部失效。`,
+      '重置员工密码',
+      {
+        inputType: 'password',
+        inputPlaceholder: '请输入 6~20 位新密码',
+        inputValidator: v => {
+          if (!v || v.length < 6 || v.length > 20) return '密码长度需为 6~20 位'
+          if (v !== v.trim()) return '密码不能包含首尾空格'
+          return true
+        },
+        confirmButtonText: '确认重置',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+    await api.put(`/staff/${row.id}/password`, { password: value })
+    ElMessage.success(`已重置「${row.staffName}」的登录密码，请将新密码告知本人`)
+    await loadStaff()
+  } catch (e) {
+    // 取消输入不提示；接口错误由 api 拦截器提示
+  }
 }
 
 const roomStatus = s => ({ 0: '空闲', 1: '订厢锁定', 2: '在用', 3: '维护中' }[s] || '—')

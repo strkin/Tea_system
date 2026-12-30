@@ -4,7 +4,10 @@
       <div class="msg-header-inner">
         <button type="button" class="hd-btn" @click="goBack">‹ 返回</button>
         <div class="hd-title">消息中心</div>
-        <button type="button" class="hd-btn" :disabled="totalUnread === 0" @click="readAll">全部已读</button>
+        <div class="hd-actions">
+          <button type="button" class="hd-btn" @click="changePwdVisible = true">改密</button>
+          <button type="button" class="hd-btn" :disabled="totalUnread === 0" @click="readAll">全部已读</button>
+        </div>
       </div>
     </header>
 
@@ -155,6 +158,7 @@
       </template>
     </el-dialog>
 
+    <ChangePasswordDialog v-model="changePwdVisible" />
   </div>
 </template>
 
@@ -164,6 +168,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import AppPager from '../components/AppPager.vue'
+import ChangePasswordDialog from '../components/ChangePasswordDialog.vue'
 import { usePager } from '../utils/usePager'
 
 const router = useRouter()
@@ -171,6 +176,7 @@ const route = useRoute()
 const isCustomer = computed(() => route.meta.role === 'CUSTOMER')
 const isStaff = computed(() => !isCustomer.value)
 const myRole = localStorage.getItem('tea_role') || ''
+const changePwdVisible = ref(false)
 /** 是否客服角色：仅 CUSTOMER_SERVICE 可查看顾客客服会话、联系顾客 */
 const isServiceAgent = computed(() => myRole === 'CUSTOMER_SERVICE')
 
@@ -477,6 +483,7 @@ onBeforeUnmount(() => {
 .msg-header-inner { max-width: 1080px; margin: 0 auto; height: 54px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .hd-btn { background: rgba(255, 255, 255, .14); color: #fff; border: 1px solid rgba(255, 255, 255, .38); border-radius: 16px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .hd-btn:disabled { opacity: .45; cursor: default; }
+.hd-actions { display: flex; align-items: center; gap: 6px; }
 .hd-title { font-size: 16px; font-weight: 700; letter-spacing: 1px; }
 .msg-body { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 12px; display: flex; gap: 12px; align-items: stretch; height: calc(100vh - 54px); }
 

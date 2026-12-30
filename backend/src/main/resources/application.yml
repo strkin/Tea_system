@@ -66,3 +66,9 @@ sms:
   code-ttl-seconds: ${SMS_CODE_TTL_SECONDS:300}
   resend-seconds: ${SMS_RESEND_SECONDS:60}
   max-attempts: ${SMS_MAX_ATTEMPTS:5}
+
+# 登录会话与登录保护
+auth:
+  token-ttl-days: ${AUTH_TOKEN_TTL_DAYS:7}
+  login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
+  login-lock-minutes: ${AUTH_LOGIN_LOCK_MINUTES:15}

@@ -46,6 +46,7 @@ public class WechatAuthService {
     private final MemberMapper memberMapper;
     private final MemberOpenidMapper openidMapper;
     private final TokenStore tokenStore;
+    private final LoginAttemptService loginAttemptService;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     public Map<String, Object> wxLogin(String code, String phone, String password) {
@@ -70,9 +71,16 @@ public class WechatAuthService {
             res.put("mock", !real);
             return res;
         }
+        loginAttemptService.checkNotLocked(p);
         Member m = memberMapper.selectOne(new LambdaQueryWrapper<Member>()
                 .eq(Member::getPhone, p).eq(Member::getStatus, 1).last("limit 1"));
-        if (m == null || !PasswordUtil.matches(pw, m.getPasswordHash())) throw new BizException("手机号或密码错误");
+        if (m == null || !PasswordUtil.matches(pw, m.getPasswordHash())) throw loginAttemptService.onFailure(p);
+        loginAttemptService.onSuccess(p);
+        if (PasswordUtil.isLegacy(m.getPasswordHash())) {
+            m.setPasswordHash(PasswordUtil.hash(pw));
+            m.setUpdatedAt(LocalDateTime.now());
+            memberMapper.updateById(m);
+        }
         MemberOpenid byMember = openidMapper.selectOne(new LambdaQueryWrapper<MemberOpenid>()
                 .eq(MemberOpenid::getMemberId, m.getId()).last("limit 1"));
         if (byMember != null && !byMember.getOpenid().equals(openid)) {
