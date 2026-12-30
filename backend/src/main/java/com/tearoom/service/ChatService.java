@@ -70,11 +70,17 @@ public class ChatService {
                     .eq(ChatConversation::getConvType, SERVICE)
                     .eq(ChatConversation::getMemberId, user.memberId()));
         } else {
-            list = convMapper.selectList(new LambdaQueryWrapper<ChatConversation>()
-                    .and(w -> w.eq(ChatConversation::getConvType, SERVICE)
-                            .or(x -> x.eq(ChatConversation::getConvType, INTERNAL)
-                                    .and(y -> y.eq(ChatConversation::getStaffLowId, user.id())
-                                            .or().eq(ChatConversation::getStaffHighId, user.id())))));
+            List<ChatConversation> all = new ArrayList<>();
+            // 顾客的客服会话仅客服（CUSTOMER_SERVICE）可见；店长/店员只能看到自己参与的同事会话
+            if (isServiceAgent(user)) {
+                all.addAll(convMapper.selectList(new LambdaQueryWrapper<ChatConversation>()
+                        .eq(ChatConversation::getConvType, SERVICE)));
+            }
+            all.addAll(convMapper.selectList(new LambdaQueryWrapper<ChatConversation>()
+                    .eq(ChatConversation::getConvType, INTERNAL)
+                    .and(w -> w.eq(ChatConversation::getStaffLowId, user.id())
+                            .or().eq(ChatConversation::getStaffHighId, user.id()))));
+            list = all;
         }
         list.sort(Comparator.comparing((ChatConversation c) -> c.getLastTime() != null ? c.getLastTime() : c.getCreatedAt(),
                 Comparator.nullsLast(Comparator.naturalOrder())).reversed());
@@ -104,12 +110,13 @@ public class ChatService {
         return detail(user, c.getId());
     }
 
-    /** 员工发起会话：联系顾客（SERVICE）或联系店员（INTERNAL） */
+    /** 员工发起会话：客服可联系顾客（SERVICE）或联系店员（INTERNAL）；其他员工仅可发起同事会话 */
     public Map<String, Object> startConversation(LoginUser user, Map<String, Object> body) {
         if (user.isCustomer()) throw new BizException(403, "仅员工可发起会话");
         String type = body.get("type") == null ? "" : String.valueOf(body.get("type")).toUpperCase();
         ChatConversation c;
         if (SERVICE.equals(type)) {
+            if (!isServiceAgent(user)) throw new BizException(403, "仅客服可联系顾客");
             Long memberId = Params.toLong(body.get("memberId"));
             if (memberId == null) throw new BizException("请选择要联系的顾客");
             Member m = memberMapper.selectById(memberId);
@@ -235,14 +242,17 @@ public class ChatService {
     public Map<String, Object> contacts(LoginUser user) {
         if (user.isCustomer()) throw new BizException(403, "仅员工可查看通讯录");
         List<Map<String, Object>> members = new ArrayList<>();
-        for (Member m : memberMapper.selectList(new LambdaQueryWrapper<Member>()
-                .eq(Member::getStatus, 1).orderByAsc(Member::getId))) {
-            Map<String, Object> it = new LinkedHashMap<>();
-            it.put("id", m.getId());
-            it.put("nickname", m.getNickname());
-            it.put("phone", m.getPhone());
-            it.put("label", m.getNickname() + "（" + m.getPhone() + "）");
-            members.add(it);
+        // 只有客服可以从通讯录选择顾客发起客服会话；店长/店员仅能发起同事会话
+        if (isServiceAgent(user)) {
+            for (Member m : memberMapper.selectList(new LambdaQueryWrapper<Member>()
+                    .eq(Member::getStatus, 1).orderByAsc(Member::getId))) {
+                Map<String, Object> it = new LinkedHashMap<>();
+                it.put("id", m.getId());
+                it.put("nickname", m.getNickname());
+                it.put("phone", m.getPhone());
+                it.put("label", m.getNickname() + "（" + m.getPhone() + "）");
+                members.add(it);
+            }
         }
         List<Map<String, Object>> staff = new ArrayList<>();
         for (Staff s : staffMapper.selectList(new LambdaQueryWrapper<Staff>()
@@ -270,11 +280,21 @@ public class ChatService {
         if (user.isCustomer()) {
             if (!SERVICE.equals(c.getConvType()) || user.memberId() == null || !Objects.equals(user.memberId(), c.getMemberId()))
                 throw new BizException(403, "无权查看该会话");
+        } else if (SERVICE.equals(c.getConvType())) {
+            // 顾客发给客服的消息仅客服角色可见，店长/店员无权查看或回复
+            if (!isServiceAgent(user)) throw new BizException(403, "仅客服可查看顾客客服消息");
         } else if (INTERNAL.equals(c.getConvType())) {
             if (!Objects.equals(c.getStaffLowId(), user.id()) && !Objects.equals(c.getStaffHighId(), user.id()))
                 throw new BizException(403, "无权查看该会话");
+        } else {
+            throw new BizException(403, "无权查看该会话");
         }
         return c;
+    }
+
+    /** 是否为客服角色（CUSTOMER_SERVICE）：顾客客服会话仅该角色可见与回复 */
+    private boolean isServiceAgent(LoginUser user) {
+        return !user.isCustomer() && "CUSTOMER_SERVICE".equals(user.role());
     }
 
     private String readerType(LoginUser user) {

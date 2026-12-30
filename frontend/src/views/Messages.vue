@@ -13,13 +13,13 @@
       <aside class="conv-list">
         <div v-if="isStaff" class="list-tools">
           <button type="button" class="new-chat-btn" @click="openNewChat">＋ 发起会话</button>
-          <span class="muted">联系顾客或店员</span>
+          <span class="muted">{{ isServiceAgent ? '联系顾客或店员' : '联系店员' }}</span>
         </div>
         <div v-if="!loading && !convs.length" class="list-empty">
           <div class="empty-ico">{{ isCustomer ? '服' : '信' }}</div>
           <p>暂时没有消息</p>
           <span class="muted" v-if="isCustomer">有问题可以直接联系客服；订厢、支付、开场提醒等通知也会出现在这里</span>
-          <span class="muted" v-else>顾客咨询与同事消息会出现在这里，也可以主动发起会话</span>
+          <span class="muted" v-else>{{ isServiceAgent ? '顾客咨询与同事消息会出现在这里，也可以主动发起会话' : '同事消息与系统通知会出现在这里；顾客咨询仅客服可见' }}</span>
           <div class="empty-actions">
             <el-button v-if="isCustomer" type="primary" round @click="startServiceChat">联系客服</el-button>
             <el-button v-else type="primary" round @click="openNewChat">发起会话</el-button>
@@ -122,7 +122,7 @@
     <el-dialog v-model="newChatVisible" title="发起会话" width="440px" align-center>
       <div class="new-chat-dialog">
         <el-radio-group v-model="newChat.type" class="new-chat-types" @change="newChat.targetId = null">
-          <el-radio-button value="SERVICE">联系顾客</el-radio-button>
+          <el-radio-button v-if="isServiceAgent" value="SERVICE">联系顾客</el-radio-button>
           <el-radio-button value="INTERNAL">联系店员</el-radio-button>
         </el-radio-group>
         <el-select v-if="newChat.type === 'SERVICE'" v-model="newChat.targetId" filterable placeholder="选择顾客" style="width:100%">
@@ -133,6 +133,7 @@
         </el-select>
         <p class="muted" v-if="newChat.type === 'SERVICE'">将进入该顾客的客服会话，顾客会在消息中心看到你的消息。</p>
         <p class="muted" v-else>仅你和对方可以看到这段同事对话。</p>
+        <p class="muted" v-if="!isServiceAgent">顾客发送给客服的消息只有客服能看到；你可以与店员发起仅双方可见的同事会话。</p>
       </div>
       <template #footer>
         <el-button round @click="newChatVisible = false">取消</el-button>
@@ -153,6 +154,9 @@ const router = useRouter()
 const route = useRoute()
 const isCustomer = computed(() => route.meta.role === 'CUSTOMER')
 const isStaff = computed(() => !isCustomer.value)
+const myRole = localStorage.getItem('tea_role') || ''
+/** 是否客服角色：仅 CUSTOMER_SERVICE 可查看顾客客服会话、联系顾客 */
+const isServiceAgent = computed(() => myRole === 'CUSTOMER_SERVICE')
 
 const chats = ref([])
 const notis = ref([])
@@ -343,7 +347,7 @@ const newChatVisible = ref(false)
 const newChat = reactive({ type: 'SERVICE', targetId: null })
 const contacts = reactive({ members: [], staff: [] })
 async function openNewChat() {
-  newChat.type = 'SERVICE'
+  newChat.type = isServiceAgent.value ? 'SERVICE' : 'INTERNAL'
   newChat.targetId = null
   try {
     const c = await api.get('/chat/contacts')
