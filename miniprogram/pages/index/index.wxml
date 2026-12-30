@@ -15,6 +15,10 @@
       <text class="tag {{creditClass}}">{{creditText}}</text>
       <text class="credit-note">{{noShowText}}</text>
     </view>
+    <view class="billing-strip">
+      <text class="bs-tag">核心 · 计时收费</text>
+      <text class="bs-text">核销开台才开始计时 · 按分钟计费 · 分时价/包段价自动取更省</text>
+    </view>
   </view>
 
   <view class="page-body overlap">
@@ -86,9 +90,10 @@
 
       <!-- 小贴士 -->
       <view class="tip-banner">
-        <view class="tip-title">预订小贴士</view>
-        <view class="tip-line">· 时段以 30 分钟为单位，到店核销后才开始计时。</view>
-        <view class="tip-line">· 报价同时给出分时价与包段价，更省的一种默认选中，可手动切换。</view>
+        <view class="tip-title">计时收费说明</view>
+        <view class="tip-line">· 预订时段以 30 分钟为单位，到店核销开台后才开始计时，按分钟累计，不足 1 分钟按 1 分钟计。</view>
+        <view class="tip-line">· 分时价按时段单价折算到分钟分段累加；包段价一口价含包段时长，超出按 30 分钟阶梯加收。</view>
+        <view class="tip-line">· 退厢时生成分段落账账单，会员折扣与优惠券自动抵扣，订厢预付款多退少补。</view>
         <view class="tip-line">· 开场前取消按距离开场时间分档退款，具体以门店规则为准。</view>
       </view>
     </block>

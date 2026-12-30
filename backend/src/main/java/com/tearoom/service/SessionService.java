@@ -111,6 +111,71 @@ public class SessionService {
         return res;
     }
 
+    // ---------- 实时计费预估（与退厢结算同一套计费口径，不含优惠券与人工减免） ----------
+    public Map<String, Object> estimate(Long sessionId, LocalDateTime at, LoginUser user) {
+        UsageSession s = sessionMapper.selectById(sessionId);
+        if (s == null) throw new BizException("计时记录不存在");
+        if (user != null && user.isCustomer() && !Objects.equals(s.getMemberId(), user.memberId())) throw new BizException("无权查看他人计时记录");
+        if (s.getStatus() != null && s.getStatus() == 4) throw new BizException("该计时已结算，请查看账单明细");
+        LocalDateTime end = at == null ? LocalDateTime.now() : at;
+        // 按分钟计费：不足 1 分钟按 1 分钟计；预估时间不早于开始计费时间
+        if (!end.isAfter(s.getBillingStartTime())) end = s.getBillingStartTime().plusMinutes(1);
+        Booking b = bookingMapper.selectById(s.getBookingId());
+        boolean usePkg = b != null && b.getUsePackage() != null && b.getUsePackage() == 1;
+        Member member = memberMapper.selectById(s.getMemberId());
+        BigDecimal rate = member == null || member.getDiscountRate() == null ? BigDecimal.ONE : member.getDiscountRate();
+
+        BillingService.CalcResult part = billingService.calc(s.getRoomId(), s.getBillingStartTime(), end, usePkg, BigDecimal.ONE);
+        BigDecimal transfer = s.getTransferAmount() == null ? BigDecimal.ZERO : s.getTransferAmount();
+        BigDecimal original = transfer.add(part.getOriginalAmount()).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal discount = original.multiply(BigDecimal.ONE.subtract(rate)).setScale(2, RoundingMode.HALF_UP);
+        if (discount.compareTo(BigDecimal.ZERO) < 0) discount = BigDecimal.ZERO;
+        BigDecimal payable = original.subtract(discount).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal prepaid = b == null || b.getPaidAmount() == null ? BigDecimal.ZERO : b.getPaidAmount();
+
+        List<Map<String, Object>> segs = new ArrayList<>();
+        if (transfer.compareTo(BigDecimal.ZERO) > 0) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("segmentType", 5);
+            m.put("durationMinutes", s.getTransferMinutes() == null ? 0 : s.getTransferMinutes());
+            m.put("unitPrice", null);
+            m.put("amount", transfer.setScale(2, RoundingMode.HALF_UP));
+            segs.add(m);
+        }
+        for (BillingService.CalcSegment cs : part.getSegments()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("segmentType", cs.getSegmentType());
+            m.put("durationMinutes", cs.getDurationMinutes());
+            m.put("unitPrice", cs.getUnitPrice());
+            m.put("amount", cs.getAmount());
+            segs.add(m);
+        }
+
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+        Room room = roomMapper.selectById(s.getRoomId());
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("sessionId", s.getId());
+        res.put("roomId", s.getRoomId());
+        res.put("roomName", room == null ? null : room.getRoomName());
+        res.put("estimatedAt", end.format(fmt));
+        res.put("checkinTime", s.getCheckinTime() == null ? null : s.getCheckinTime().format(fmt));
+        res.put("billingStartTime", s.getBillingStartTime() == null ? null : s.getBillingStartTime().format(fmt));
+        res.put("expectedReleaseTime", s.getExpectedReleaseTime() == null ? null : s.getExpectedReleaseTime().format(fmt));
+        res.put("elapsedMinutes", Dates.minutesBetween(s.getCheckinTime(), end));
+        res.put("billingMinutes", Dates.minutesBetween(s.getBillingStartTime(), end));
+        res.put("overtimeMinutes", end.isAfter(s.getExpectedReleaseTime()) ? Dates.minutesBetween(s.getExpectedReleaseTime(), end) : 0);
+        res.put("usePackage", usePkg ? 1 : 0);
+        res.put("packageUsed", part.isPackageUsed());
+        res.put("discountRate", rate);
+        res.put("transferAmount", transfer.setScale(2, RoundingMode.HALF_UP));
+        res.put("originalAmount", original);
+        res.put("memberDiscount", discount);
+        res.put("payableAmount", payable);
+        res.put("prepaidAmount", prepaid.setScale(2, RoundingMode.HALF_UP));
+        res.put("segments", segs);
+        return res;
+    }
+
     // ---------- 续时 ----------
     @Transactional
     public Map<String, Object> extend(Long sessionId, Integer minutes, LoginUser user) {

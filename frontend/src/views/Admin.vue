@@ -16,7 +16,8 @@
         <el-tab-pane label="运营台" name="ops">
           <div class="ops-summary">
             <div class="ops-stat"><div class="num">{{ opsSummary.free }}</div><div class="lab">空闲包厢</div></div>
-            <div class="ops-stat warm"><div class="num">{{ opsSummary.inUse }}</div><div class="lab">在用包厢</div></div>
+            <div class="ops-stat warm"><div class="num">{{ opsSummary.inUse }}</div><div class="lab">计时中包厢</div></div>
+            <div class="ops-stat core"><div class="num">{{ estTotal }}</div><div class="lab">计时中预估（元）</div></div>
             <div class="ops-stat"><div class="num">{{ opsSummary.waiting }}</div><div class="lab">已支付待核销</div></div>
             <div class="ops-stat"><div class="num">{{ opsSummary.todayRevenue }}</div><div class="lab">今日实收（元）</div></div>
           </div>
@@ -129,11 +130,24 @@
           </div>
 
           <div class="card">
-            <div class="card-title">在用计时 <span class="muted">续时、换厢、退厢结算</span></div>
+            <div class="card-title">在用计时 <span class="muted">按分钟实时计费 · 续时、换厢、退厢结算（预估每 5 秒刷新，以结算账单为准）</span></div>
             <el-table :data="sessions" size="small" border empty-text="暂无在用包厢">
               <el-table-column label="顾客" prop="memberName" width="90" />
               <el-table-column label="当前包厢" prop="roomName" width="90" />
+              <el-table-column label="计费方式" width="86">
+                <template #default="{ row }"><el-tag size="small" round effect="plain" :type="row.usePackage === 1 ? 'warning' : 'info'">{{ row.usePackage === 1 ? '包段价' : '分时价' }}</el-tag></template>
+              </el-table-column>
               <el-table-column label="核销时间" prop="checkinTime" width="150" />
+              <el-table-column label="已用时长" width="100">
+                <template #default="{ row }"><span class="live-elapsed" :class="{ over: row.status === 5 || Number(estOf(row).overtimeMinutes) > 0 }">{{ elapsedClock(row) }}</span></template>
+              </el-table-column>
+              <el-table-column label="当前预估" width="112" align="right">
+                <template #default="{ row }">
+                  <b class="live-fee">￥{{ estFee(row) }}</b>
+                  <div v-if="Number(estOf(row).overtimeMinutes) > 0" class="over-note">超时 {{ estOf(row).overtimeMinutes }} 分</div>
+                  <div v-else-if="estOf(row).billingMinutes" class="muted" style="font-size:11px">计 {{ estOf(row).billingMinutes }} 分</div>
+                </template>
+              </el-table-column>
               <el-table-column label="预计释放" prop="expectedReleaseTime" width="150" />
               <el-table-column label="状态" width="86">
                 <template #default="{ row }"><el-tag size="small" :type="row.status === 5 ? 'danger' : row.status === 2 ? 'warning' : 'success'">{{ sessionStatus(row.status) }}</el-tag></template>
@@ -596,6 +610,12 @@
           <el-form-item label="减免原因"><el-input v-model="checkoutForm.adjustReason" placeholder="人工减免时必填" /></el-form-item>
         </template>
       </el-form>
+      <div class="est-box" v-if="checkoutEst">
+        <div class="est-main"><span>按该退厢时间预估应付</span><b>￥{{ money(checkoutEst.payableAmount) }}</b></div>
+        <div class="est-sub">已用 {{ checkoutEst.elapsedMinutes }} 分钟（当前包厢计费 {{ checkoutEst.billingMinutes }} 分钟<template v-if="Number(checkoutEst.overtimeMinutes) > 0"> · 超时 {{ checkoutEst.overtimeMinutes }} 分钟</template>）</div>
+        <div class="est-segs"><span v-for="(seg, i) in checkoutEst.segments" :key="i" class="seg-chip">{{ segType(seg.segmentType) }} {{ seg.durationMinutes }}分 ￥{{ money(seg.amount) }}</span></div>
+        <div class="est-sub">原价 ￥{{ money(checkoutEst.originalAmount) }}<template v-if="Number(checkoutEst.memberDiscount) > 0"> · 会员优惠 -￥{{ money(checkoutEst.memberDiscount) }}</template>；未含优惠券与店长减免，预付款 ￥{{ money(checkoutEst.prepaidAmount) }} 可抵扣，以最终结算为准</div>
+      </div>
       <p class="muted">结算后将生成带明细的账单，并自动释放包厢与后续时段。</p>
       <template #footer>
         <el-button @click="checkoutVisible = false">取消</el-button>
@@ -967,6 +987,7 @@ async function loadBase() {
       api.get('/rooms'), api.get('/members'), api.get('/bookings'), api.get('/sessions/active'), api.get('/bills'), api.get('/tea')
     ])
     rooms.value = r; members.value = m; bookings.value = b; sessions.value = s; bills.value = bl; teaList.value = tea
+    loadSessionEstimates()
   } catch (e) { /* handled */ }
 }
 loadBase()
@@ -1096,6 +1117,35 @@ const bookingTag = s => ({ 0: 'warning', 1: 'primary', 2: 'success', 3: 'success
 const sessionStatus = s => ({ 1: '使用中', 2: '临时离场', 3: '待结算', 4: '已结算', 5: '已超时' }[s] || '—')
 const segType = t => ({ 1: '分时', 2: '包段', 3: '阶梯', 4: '起步补差', 5: '换厢结转' }[t] || t)
 const sessionOfRoom = id => sessions.value.find(s => s.roomId === id)
+
+// ---- 计时收费：实时预估与计时时钟（运营台核心展示） ----
+const nowTick = ref(Date.now())
+let clockTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
+const sessionEst = ref({})
+const estOf = r => sessionEst.value[r.id] || {}
+const estFee = r => { const e = sessionEst.value[r.id]; return e ? money(e.payableAmount) : '—' }
+const estTotal = computed(() => sessions.value.reduce((sum, s) => sum + Number(sessionEst.value[s.id]?.payableAmount || 0), 0).toFixed(2))
+async function loadSessionEstimates() {
+  const list = sessions.value || []
+  if (!list.length) { sessionEst.value = {}; return }
+  const next = {}
+  await Promise.all(list.map(async s => {
+    try { next[s.id] = await api.get(`/sessions/${s.id}/estimate`, { silent: true }) } catch (e) { /* 忽略单次预估失败 */ }
+  }))
+  sessionEst.value = next
+}
+function elapsedClock(s) {
+  const a = s && s.checkinTime ? new Date(String(s.checkinTime).replace(' ', 'T')) : null
+  if (!a || isNaN(a.getTime())) return '00:00:00'
+  const total = Math.max(0, Math.floor((nowTick.value - a.getTime()) / 1000))
+  const h = String(Math.floor(total / 3600)).padStart(2, '0')
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0')
+  const sec = String(total % 60).padStart(2, '0')
+  return h === '00' ? `${m}:${sec}` : `${h}:${m}:${sec}`
+}
+let estTimer = setInterval(() => {
+  if (tab.value === 'ops' && !document.hidden && sessions.value.length) loadSessionEstimates()
+}, 5000)
 const teaStatus = s => ({ 1: '在存', 2: '临期', 3: '已取回', 4: '已报损' }[s] || '—')
 const txnTypeName = t => ({ 1: '充值', 2: '赠送', 3: '消费', 4: '退款' }[t] || t)
 const dayTypeName = t => ({ 1: '工作日', 2: '周末', 3: '节假日' }[t] || t)
@@ -1212,20 +1262,33 @@ async function doChangeRoom() {
 }
 
 // ---- 结算 ----
-const checkoutVisible = ref(false), checkoutSession = ref(null)
+const checkoutVisible = ref(false), checkoutSession = ref(null), checkoutEst = ref(null)
+let checkoutEstSeq = 0
+async function loadCheckoutEstimate() {
+  const s = checkoutSession.value
+  if (!s || !checkoutForm.endTime) { checkoutEst.value = null; return }
+  const seq = ++checkoutEstSeq
+  try {
+    const e = await api.get(`/sessions/${s.id}/estimate`, { params: { at: checkoutForm.endTime }, silent: true })
+    if (seq === checkoutEstSeq) checkoutEst.value = e
+  } catch (e) { if (seq === checkoutEstSeq) checkoutEst.value = null }
+}
 const checkoutForm = reactive({ endTime: '', payMethod: 'WALLET', couponId: null, manualDiscount: '', adjustReason: '' })
+watch(() => checkoutForm.endTime, () => { if (checkoutVisible.value) loadCheckoutEstimate() })
 const checkoutCoupons = ref([])
 const couponLabel = c => `${c.couponName}（${c.discountType === 2 ? (Number(c.faceValue) * 10).toFixed(1) + '折' : '减' + c.faceValue + '元'}，满${c.minAmount}可用）`
 const billVisible = ref(false), currentBill = ref(null)
 async function openCheckout(row) {
   checkoutSession.value = row
   Object.assign(checkoutForm, { endTime: nowStr(30), payMethod: 'WALLET', couponId: null, manualDiscount: '', adjustReason: '' })
+  checkoutEst.value = null
   try {
     const list = await api.get('/coupons', { params: { memberId: row.memberId } })
     const now = new Date()
     checkoutCoupons.value = list.filter(c => c.status === 0 && new Date(c.validFrom.replace(' ', 'T')) <= now && new Date(c.validTo.replace(' ', 'T')) >= now)
   } catch (e) { checkoutCoupons.value = [] }
   checkoutVisible.value = true
+  loadCheckoutEstimate()
 }
 async function doCheckout() {
   const payload = {
@@ -1478,6 +1541,7 @@ onBeforeUnmount(() => {
   chartInstances.forEach(c => c && c.dispose()); chartInstances = []
   roomPollDisposed = true; stopRoomPoll()
   document.removeEventListener('visibilitychange', onRoomPollVisibility)
+  clearInterval(clockTimer); clearInterval(estTimer)
 })
 
 // ---- 店内茶品 / 自助选茶 ----
@@ -1616,6 +1680,18 @@ async function cancelStoreOrder(row) {
   .book-form { grid-template-columns: 1fr; }
 }
 .mb12 { margin-bottom: 12px; }
+/* ---------- 计时收费核心展示 ---------- */
+.live-elapsed { font-variant-numeric: tabular-nums; font-weight: 700; color: #14524c; letter-spacing: .5px; }
+.live-elapsed.over { color: #c74a4a; }
+.live-fee { color: #b06412; font-variant-numeric: tabular-nums; }
+.over-note { font-size: 11px; color: #c74a4a; line-height: 1.4; }
+.est-box { margin: 2px 0 10px; padding: 10px 12px; border-radius: 12px; background: #fdf8ef; border: 1px solid #f0e2c8; }
+.est-main { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.est-main span { font-size: 12.5px; color: #7a6a4f; }
+.est-main b { font-size: 22px; font-weight: 800; color: #b06412; font-variant-numeric: tabular-nums; }
+.est-sub { margin-top: 4px; font-size: 11.5px; color: #8a7a5f; line-height: 1.6; }
+.est-segs { margin: 6px 0 2px; display: flex; flex-wrap: wrap; }
+.est-segs .seg-chip { margin: 0 6px 4px 0; padding: 1px 7px; background: #fff; border: 1px solid #efe0c6; border-radius: 8px; color: #7a6a4f; font-size: 11px; }
 :deep(.el-tabs__item.is-active) { color: #14524c; }
 :deep(.el-tabs__active-bar) { background-color: #14524c; }
 </style>

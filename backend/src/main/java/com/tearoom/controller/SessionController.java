@@ -42,6 +42,12 @@ public class SessionController {
         return Result.ok(sessionService.extendInfo(id));
     }
 
+    /** 实时计费预估：按指定时间（默认当前时间）预估已产生的费用，与退厢结算同一套计费口径 */
+    @GetMapping("/sessions/{id}/estimate")
+    public Result<Map<String, Object>> estimate(@PathVariable Long id, @RequestParam(required = false) String at) {
+        return Result.ok(sessionService.estimate(id, Dates.parse(at), AuthContext.get()));
+    }
+
     @PostMapping("/sessions/{id}/extend")
     public Result<Map<String, Object>> extend(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         return Result.ok(sessionService.extend(id, Params.toInt(body.get("minutes")), AuthContext.get()));

@@ -3,7 +3,12 @@
     <div class="login-card">
       <div class="logo">茶</div>
       <h1>共享茶室包厢计时收费系统</h1>
-      <p class="sub">订厢 · 核销 · 计时计费 · 续时换厢 · 储值存茶</p>
+      <p class="sub">核心：按分钟计时收费 · 到店核销才开始计时 · 分时价 / 包段价自动取更省</p>
+      <div class="feature-chips">
+        <span>按分钟计费</span>
+        <span>实时费用预估</span>
+        <span>续时 · 换厢 · 分段落账</span>
+      </div>
 
       <div class="mode-tabs">
         <button type="button" class="mode-tab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
@@ -202,7 +207,9 @@ onBeforeUnmount(() => {
 .logo { width: 62px; height: 62px; border-radius: 16px; background: #14524c; color: #fff; font-size: 31px; font-weight: 700;
   display: flex; align-items: center; justify-content: center; margin-bottom: 18px; }
 h1 { font-size: 26px; line-height: 1.35; margin: 0 0 8px; color: #14524c; letter-spacing: .5px; }
-.sub { font-size: 13.5px; color: #7a8885; margin: 0 0 18px; line-height: 1.6; }
+.sub { font-size: 13.5px; color: #7a8885; margin: 0 0 10px; line-height: 1.6; }
+.feature-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.feature-chips span { font-size: 11.5px; font-weight: 600; color: #14524c; background: #eaf5f3; border: 1px solid #cfe6e2; border-radius: 20px; padding: 2px 10px; }
 .mt12 { margin-top: 16px; }
 .mode-tabs { display: flex; gap: 6px; background: #eef5f3; border-radius: 12px; padding: 4px; margin: 4px 0 18px; }
 .mode-tab { flex: 1; border: none; background: transparent; border-radius: 9px; padding: 9px 0; font-size: 14.5px; color: #60706c; cursor: pointer; font-weight: 600; transition: all .15s; }

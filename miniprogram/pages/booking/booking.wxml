@@ -183,11 +183,12 @@
 
     <!-- 未查询前的提示 -->
     <view wx:else class="card guide-card">
-      <view class="guide-title">订厢说明</view>
+      <view class="guide-title">计时收费 · 订厢说明</view>
       <view class="guide-line">1. 选好日期与起止时间后点击“查询可订包厢”。</view>
       <view class="guide-line">2. 选中包厢后，会同时给出“分时价”和“包段价”，严格更便宜的一种标注“更省”并默认选中。</view>
       <view class="guide-line">3. 会员折扣已自动计入报价，应付金额与实际支付一致。</view>
-      <view class="guide-line">4. 到店后向前台出示入场码核销，核销后才开始计时。</view>
+      <view class="guide-line">4. 到店后向前台出示入场码核销，核销后才开始计时，按分钟累计计费，不足 1 分钟按 1 分钟计。</view>
+      <view class="guide-line">5. 使用中可续时（30 分钟为单位）；退厢结账生成分段落账明细，预付款自动抵扣、多退少补。</view>
     </view>
   </view>
 </view>

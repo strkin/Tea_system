@@ -2,7 +2,7 @@
   <div class="cust-app">
     <header class="cust-header">
       <div class="cust-header-inner">
-        <div class="cust-brand"><span class="logo-mark">茶</span><span>共享茶室</span></div>
+        <div class="cust-brand"><span class="logo-mark">茶</span><span>共享茶室</span><span class="brand-badge">计时收费</span></div>
         <div class="cust-head-actions">
           <button class="head-link head-service" @click="goService">联系客服</button>
           <NotificationBell />
@@ -54,6 +54,18 @@
 
       <!-- 订包厢 -->
       <section v-show="tab === 'book'" class="tab-panel">
+        <div class="billing-hero">
+          <div class="bh-head">
+            <span class="bh-badge">核心 · 计时收费</span>
+            <span class="bh-title">按分钟计费，用多久付多久</span>
+          </div>
+          <div class="bh-steps">
+            <div class="bh-step"><i>1</i><div><b>预订支付</b><span>分时价 / 包段价双价试算，自动取更省</span></div></div>
+            <div class="bh-step"><i>2</i><div><b>核销开台才开始计时</b><span>核销那一刻起按分钟累计，未到店不计费</span></div></div>
+            <div class="bh-step"><i>3</i><div><b>实时计时计费</b><span>随时查看已用时长与预估费用，可续时 / 换厢</span></div></div>
+            <div class="bh-step"><i>4</i><div><b>退厢结账</b><span>分段明细透明，预付款自动抵扣、多退少补</span></div></div>
+          </div>
+        </div>
         <div class="card rec-card" v-if="rec && rec.items && rec.items.length">
           <div class="card-title">
             <span>为你推荐 <span class="rec-badge">注意力机制</span>
@@ -89,26 +101,45 @@
         <BookingStepper v-model="range" :rooms="availRooms" :searched="searched" :loading="searching"
           :recommended-ids="recommendedIds" @search="searchRooms" @select="openBook" />
         <div class="card tip-card">
-          <div class="tip-title">订厢小提示</div>
+          <div class="tip-title">计时收费规则</div>
           <ul class="tips">
-            <li>时间以 30 分钟为单位，到店后扫码核销才开始计时。</li>
-            <li>可用储值余额或在线支付；开场前取消按距离开场时间分档退款，开场前可改约。</li>
-            <li>选好包厢后会同时给出“分时价”和“包段价”，自动标出更省的一种并默认选中，可手动切换。</li>
+            <li><b>计时起点</b>：到店核销开台才开始计时，按分钟累计，不足 1 分钟按 1 分钟计。</li>
+            <li><b>分时价</b>：按闲时 / 忙时（工作日、周末分别配置）每小时单价折算到分钟，跨时段自动分段累加。</li>
+            <li><b>包段价</b>：一口价含固定包段时长，超出部分按 30 分钟阶梯加收；起步价 / 最低消费按较高值计。</li>
+            <li><b>结算</b>：退厢时生成分段账单，会员折扣、优惠券自动抵扣，订厢预付款多退少补；续时以 30 分钟为单位。</li>
           </ul>
         </div>
       </section>
 
       <!-- 我的订单 -->
       <section v-show="tab === 'orders'" class="tab-panel">
-        <div v-if="mySessions.length" class="card">
-          <div class="card-title">正在使用 <span class="muted">离场记得退厢结账哦</span></div>
+        <div v-if="mySessions.length" class="card live-card">
+          <div class="card-title">正在计时 <span class="muted">按分钟实时计费 · 预估每 5 秒刷新，以退厢结账为准</span></div>
           <div v-for="s in mySessions" :key="s.id" class="session-card" :class="{ over: s.status === 5 }">
             <div class="session-top">
               <div>
                 <b class="room-name">{{ s.roomName }}</b>
                 <el-tag size="small" round :type="s.status === 5 ? 'danger' : s.status === 2 ? 'warning' : 'success'">{{ sessionLabel(s.status) }}</el-tag>
+                <el-tag size="small" round effect="plain" type="info" style="margin-left:6px">{{ s.usePackage === 1 ? '包段价' : '分时价' }}</el-tag>
               </div>
               <div class="session-remain" :class="{ over: s.status === 5 }">{{ remainText(s) }}</div>
+            </div>
+            <div class="live-bill">
+              <div class="lb-cell">
+                <span>已用时长（自核销起）</span>
+                <b class="lb-time">{{ elapsedClock(s) }}</b>
+              </div>
+              <div class="lb-cell fee">
+                <span>当前预估费用</span>
+                <b class="lb-fee">￥{{ estFee(s) }}</b>
+                <em v-if="Number(estOf(s).overtimeMinutes) > 0">已超时 {{ estOf(s).overtimeMinutes }} 分钟 · 超时按阶梯加收</em>
+                <em v-else-if="estOf(s).estimatedAt">按 {{ estOf(s).billingMinutes }} 分钟计费</em>
+              </div>
+            </div>
+            <div class="seg-line" v-if="estOf(s).segments && estOf(s).segments.length">
+              <span class="seg-label">计费明细</span>
+              <span v-for="(seg, i) in estOf(s).segments" :key="i" class="seg-chip">{{ segType(seg.segmentType) }} {{ seg.durationMinutes }}分 ￥{{ money(seg.amount) }}</span>
+              <span class="seg-total">原价 ￥{{ money(estOf(s).originalAmount) }}<template v-if="Number(estOf(s).memberDiscount) > 0"> · 会员优惠 -￥{{ money(estOf(s).memberDiscount) }}</template></span>
             </div>
             <el-progress :percentage="sessionProgress(s)" :stroke-width="8" :show-text="false"
               :color="s.status === 5 ? '#c74a4a' : '#2f9a86'" />
@@ -310,6 +341,12 @@
         <div class="field-block">
           <label>离场日期与时间</label>
           <DateTimeField v-model="checkoutForm.endTime" />
+        </div>
+        <div class="est-box" v-if="checkoutEst">
+          <div class="est-main"><span>按此离场时间预估应付</span><b>￥{{ money(checkoutEst.payableAmount) }}</b></div>
+          <div class="est-sub">已用 {{ checkoutEst.elapsedMinutes }} 分钟（当前包厢计费 {{ checkoutEst.billingMinutes }} 分钟<template v-if="Number(checkoutEst.overtimeMinutes) > 0"> · 超时 {{ checkoutEst.overtimeMinutes }} 分钟</template>）</div>
+          <div class="est-segs"><span v-for="(seg, i) in checkoutEst.segments" :key="i" class="seg-chip">{{ segType(seg.segmentType) }} {{ seg.durationMinutes }}分 ￥{{ money(seg.amount) }}</span></div>
+          <div class="est-sub">原价 ￥{{ money(checkoutEst.originalAmount) }}<template v-if="Number(checkoutEst.memberDiscount) > 0"> · 会员优惠 -￥{{ money(checkoutEst.memberDiscount) }}</template>；未含优惠券，预付 ￥{{ money(checkoutEst.prepaidAmount) }} 可抵扣，以最终账单为准</div>
         </div>
         <div class="field-block">
           <label>支付方式</label>
@@ -547,7 +584,7 @@ const pendingCount = computed(() => myBookings.value.filter(b => b.status === 0 
 
 async function loadMember() { try { member.value = await api.get('/members/me') } catch (e) {} }
 async function loadBookings() { try { myBookings.value = await api.get('/bookings') } catch (e) {} }
-async function loadSessions() { try { mySessions.value = await api.get('/sessions/active') } catch (e) {} }
+async function loadSessions() { try { mySessions.value = await api.get('/sessions/active'); await loadSessionEstimates() } catch (e) {} }
 async function loadBills() { try { myBills.value = await api.get('/bills') } catch (e) {} }
 async function loadTea() { try { myTea.value = await api.get('/tea') } catch (e) {} }
 async function loadRooms() { try { rooms.value = await api.get('/rooms') } catch (e) {} }
@@ -605,6 +642,7 @@ function switchTab(name) {
 // ---- 实时计时显示 ----
 const nowTick = ref(Date.now())
 let tickTimer = null
+let estTimer = null
 function remainText(s) {
   const end = parseLocal(s.expectedReleaseTime)
   if (!end) return ''
@@ -620,6 +658,30 @@ function sessionProgress(s) {
   if (!a || !b || b <= a) return 0
   const pct = ((nowTick.value - a.getTime()) / (b.getTime() - a.getTime())) * 100
   return Math.max(0, Math.min(100, Math.round(pct)))
+}
+
+// ---- 计时收费：实时预估（与后端退厢结算同一套口径） ----
+const sessionEst = ref({})
+const estOf = s => sessionEst.value[s.id] || {}
+const estFee = s => { const e = sessionEst.value[s.id]; return e ? money(e.payableAmount) : '—' }
+async function loadSessionEstimates() {
+  const list = mySessions.value || []
+  if (!list.length) { sessionEst.value = {}; return }
+  const next = {}
+  await Promise.all(list.map(async s => {
+    try { next[s.id] = await api.get(`/sessions/${s.id}/estimate`, { silent: true }) } catch (e) { /* 忽略单次预估失败 */ }
+  }))
+  sessionEst.value = next
+}
+// 已用时长（自核销起）每秒跳动的时钟
+function elapsedClock(s) {
+  const a = parseLocal(s.checkinTime)
+  if (!a) return '00:00:00'
+  const total = Math.max(0, Math.floor((nowTick.value - a.getTime()) / 1000))
+  const h = String(Math.floor(total / 3600)).padStart(2, '0')
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0')
+  const sec = String(total % 60).padStart(2, '0')
+  return h === '00' ? `${m}:${sec}` : `${h}:${m}:${sec}`
 }
 
 // ---- 查询可订 ----
@@ -733,13 +795,26 @@ async function toggleLeave(s, action) {
 }
 
 // ---- 退厢结账 ----
-const checkoutVisible = ref(false), checkoutSession = ref(null)
+const checkoutVisible = ref(false), checkoutSession = ref(null), checkoutEst = ref(null)
 const checkoutForm = reactive({ endTime: '', payMethod: 'WALLET', couponId: null })
+let checkoutEstSeq = 0
+async function loadCheckoutEstimate() {
+  const s = checkoutSession.value
+  if (!s || !checkoutForm.endTime) { checkoutEst.value = null; return }
+  const seq = ++checkoutEstSeq
+  try {
+    const e = await api.get(`/sessions/${s.id}/estimate`, { params: { at: checkoutForm.endTime }, silent: true })
+    if (seq === checkoutEstSeq) checkoutEst.value = e
+  } catch (e) { if (seq === checkoutEstSeq) checkoutEst.value = null }
+}
+watch(() => checkoutForm.endTime, () => { if (checkoutVisible.value) loadCheckoutEstimate() })
 async function openCheckout(s) {
   checkoutSession.value = s
   Object.assign(checkoutForm, { endTime: nowStr(), payMethod: 'WALLET', couponId: null })
+  checkoutEst.value = null
   await loadCoupons()
   checkoutVisible.value = true
+  loadCheckoutEstimate()
 }
 const billVisible = ref(false), currentBill = ref(null)
 async function doCheckout() {
@@ -886,10 +961,17 @@ function goService() { router.push({ path: '/customer/messages', query: { servic
 onMounted(() => {
   loadAll(); loadRooms(); loadCoupons(); loadTea(); loadPackages(); loadRecommendations()
   applyRouteQuery(route.query)
-  tickTimer = setInterval(() => { nowTick.value = Date.now() }, 30000)
+  // 计时以秒为单位跳动；预估费用每 5 秒向后端刷新一次（仅订单页可见时）
+  tickTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
+  estTimer = setInterval(() => {
+    if (tab.value === 'orders' && !document.hidden && mySessions.value.length) loadSessionEstimates()
+  }, 5000)
 })
 watch(() => route.query, q => { applyRouteQuery(q) })
-onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
+onBeforeUnmount(() => {
+  if (tickTimer) clearInterval(tickTimer)
+  if (estTimer) clearInterval(estTimer)
+})
 </script>
 
 <style scoped>
@@ -1098,5 +1180,44 @@ onBeforeUnmount(() => { if (tickTimer) clearInterval(tickTimer) })
   .pkg-grid { grid-template-columns: repeat(2, 1fr); }
   .wallet-btns { width: 100%; }
   .wallet-btns .el-button { flex: 1 1 auto; }
+}
+
+/* ---------- 核心：计时收费 ---------- */
+.brand-badge { margin-left: 6px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #14524c; background: #f7e6c4; border-radius: 10px; letter-spacing: .5px; }
+.billing-hero { position: relative; overflow: hidden; margin-bottom: 12px; padding: 16px 18px 14px; border-radius: 16px; color: #fff;
+  background: linear-gradient(135deg, #0f423d 0%, #14524c 52%, #2a7a6f 100%); box-shadow: 0 10px 24px rgba(8, 50, 46, .22); }
+.billing-hero::after { content: ""; position: absolute; right: -40px; top: -50px; width: 170px; height: 170px; border-radius: 50%; background: radial-gradient(circle, rgba(247, 230, 196, .28), rgba(247, 230, 196, 0)); pointer-events: none; }
+.bh-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.bh-badge { flex: none; padding: 3px 10px; border-radius: 20px; font-size: 11.5px; font-weight: 700; letter-spacing: .5px; color: #5b3c0a; background: #f7e6c4; }
+.bh-title { font-size: 17px; font-weight: 800; letter-spacing: .5px; }
+.bh-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.bh-step { display: flex; align-items: flex-start; gap: 7px; background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; padding: 8px 9px; }
+.bh-step i { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #f7e6c4; color: #5b3c0a; font-style: normal; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+.bh-step b { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 2px; }
+.bh-step span { display: block; font-size: 11px; line-height: 1.5; color: rgba(255, 255, 255, .78); }
+
+.live-card { border-top: 3px solid #d98b2b; }
+.live-bill { display: grid; grid-template-columns: 1fr 1.25fr; gap: 10px; margin: 10px 0 8px; }
+.lb-cell { background: #f6fbfa; border: 1px solid #dcece9; border-radius: 12px; padding: 9px 12px; min-width: 0; }
+.lb-cell.fee { background: #fdf8ef; border-color: #f0e2c8; }
+.lb-cell span { display: block; font-size: 11.5px; color: #6b7a77; margin-bottom: 3px; }
+.lb-time { display: block; font-size: 24px; font-weight: 800; letter-spacing: 1px; color: #14524c; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.lb-fee { display: block; font-size: 24px; font-weight: 800; color: #b06412; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.lb-cell em { display: block; margin-top: 3px; font-style: normal; font-size: 11px; color: #9a6a25; line-height: 1.5; }
+.seg-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0 0 10px; padding: 7px 10px; background: #f8fbfb; border: 1px dashed #d9e8e5; border-radius: 9px; font-size: 11.5px; color: #5f6f6c; line-height: 1.7; }
+.seg-label { flex: none; margin-right: 8px; font-weight: 700; color: #14524c; }
+.seg-line .seg-chip { margin: 0 8px 0 0; color: #4a5f5b; }
+.seg-total { margin-left: auto; color: #7a8885; }
+.est-box { margin: 4px 0 10px; padding: 10px 12px; border-radius: 12px; background: #fdf8ef; border: 1px solid #f0e2c8; }
+.est-main { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.est-main span { font-size: 12.5px; color: #7a6a4f; }
+.est-main b { font-size: 22px; font-weight: 800; color: #b06412; font-variant-numeric: tabular-nums; }
+.est-sub { margin-top: 4px; font-size: 11.5px; color: #8a7a5f; line-height: 1.6; }
+.est-segs { margin: 6px 0 2px; display: flex; flex-wrap: wrap; }
+.est-segs .seg-chip { margin: 0 6px 4px 0; padding: 1px 7px; background: #fff; border: 1px solid #efe0c6; border-radius: 8px; color: #7a6a4f; font-size: 11px; }
+
+@media (max-width: 720px) {
+  .bh-steps { grid-template-columns: repeat(2, 1fr); }
+  .live-bill { grid-template-columns: 1fr; }
 }
 </style>
