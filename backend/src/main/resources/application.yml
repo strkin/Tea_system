@@ -44,18 +44,16 @@ logging:
     org.springframework.jdbc.datasource.init: info
 
 # 微信小程序登录与微信支付 v3（敏感配置全部通过环境变量提供）
+# 微信小程序登录（仅登录使用；支付不接入真实支付系统，见下方 payment 配置）
 wechat:
   app-id: ${WECHAT_APP_ID:}
   app-secret: ${WECHAT_APP_SECRET:}
-  mch-id: ${WECHAT_MCH_ID:}
-  api-v3-key: ${WECHAT_API_V3_KEY:}
-  merchant-serial-number: ${WECHAT_MCH_SERIAL_NO:}
-  private-key-path: ${WECHAT_PRIVATE_KEY_PATH:}
-  platform-cert-path: ${WECHAT_PLATFORM_CERT_PATH:}
-  notify-url: ${WECHAT_PAY_NOTIFY_URL:}
-  pay-base-url: ${WECHAT_PAY_BASE_URL:https://api.mch.weixin.qq.com}
   api-base-url: ${WECHAT_API_BASE_URL:https://api.weixin.qq.com}
-  mock-enabled: ${WECHAT_PAY_MOCK:true}
+  mock-enabled: ${WECHAT_MOCK_ENABLED:true}
+
+# 支付通道：mock 为内置模拟支付（不产生真实资金流）；接入真实支付时新增 PaymentGateway 实现并切换 provider
+payment:
+  provider: ${PAYMENT_PROVIDER:mock}
 
 # 注册 / 找回密码手机验证码（默认演示模式：验证码随接口返回并打印日志，不真正发短信）
 sms:

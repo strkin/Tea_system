@@ -2,8 +2,6 @@ package com.tearoom.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tearoom.common.BizException;
 import com.tearoom.common.LoginUser;
 import com.tearoom.common.Params;
@@ -16,62 +14,61 @@ import com.tearoom.mapper.BookingMapper;
 import com.tearoom.mapper.MemberOpenidMapper;
 import com.tearoom.mapper.PaymentOrderMapper;
 import com.tearoom.mapper.PaymentRefundMapper;
+import com.tearoom.pay.PaymentGateway;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 统一支付服务：
- * - 接入模式：微信支付 APIv3（配置齐备时自动启用）/ 本地模拟（未配置且 mock-enabled=true）
- * - 业务类型：BOOKING 订厢支付、RECHARGE 储值充值
- * - 支持 JSAPI（小程序）与 NATIVE（扫码）渠道
- * - 支付成功由回调、主动查单、模拟支付统一调用 PaymentSuccessService 幂等履约
+ * 统一支付服务（只依赖 {@link PaymentGateway} 接口，不绑定任何具体支付服务商）。
+ * <ul>
+ *   <li>当前默认通道：{@code MockPaymentGateway}（本地模拟支付，不接入真实支付系统）；</li>
+ *   <li>业务类型：BOOKING 订厢支付、RECHARGE 储值充值；支持 JSAPI（小程序）与 NATIVE（扫码）渠道；</li>
+ *   <li>支付成功由模拟支付、主动查单（真实通道预留）或异步回调（真实通道预留）统一调用
+ *       {@link PaymentSuccessService} 幂等履约；</li>
+ *   <li>接入真实支付：新增 {@link PaymentGateway} 实现并切换 {@code payment.provider}，本类与接口协议无需改动。</li>
+ * </ul>
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
     private static final BigDecimal ZERO = new BigDecimal("0.00");
-    private static final Set<String> CHANNELS = Set.of("JSAPI", "NATIVE");
 
     private final PaymentOrderMapper orderMapper;
     private final PaymentRefundMapper refundMapper;
     private final MemberOpenidMapper openidMapper;
     private final BookingMapper bookingMapper;
-    private final WechatProperties props;
-    private final WechatPayClient payClient;
+    /** 仅用于 /api/pay/config 返回小程序登录模式（与支付通道无关） */
+    private final WechatProperties wechatProps;
+    private final PaymentGateway gateway;
     private final PaymentSuccessService successService;
 
     // ==================== 配置 ====================
 
     public Map<String, Object> config() {
-        boolean realPay = props.payConfigured();
-        boolean realLogin = props.loginConfigured();
+        String payMode = gateway.provider();
+        String loginMode = wechatProps.loginConfigured() ? "WECHAT" : (wechatProps.isMockEnabled() ? "MOCK" : "UNCONFIGURED");
         Map<String, Object> res = new LinkedHashMap<>();
-        String payMode = realPay ? "WECHAT" : (props.isMockEnabled() ? "MOCK" : "UNCONFIGURED");
-        String loginMode = realLogin ? "WECHAT" : (props.isMockEnabled() ? "MOCK" : "UNCONFIGURED");
         res.put("mode", payMode);
-        res.put("mock", "MOCK".equals(payMode));
+        res.put("mock", gateway.mock());
         res.put("payMode", payMode);
+        res.put("provider", payMode);
         res.put("loginMode", loginMode);
-        res.put("appId", props.getAppId() == null || props.getAppId().isBlank() ? null : props.getAppId());
-        res.put("channels", List.of("JSAPI", "NATIVE"));
+        res.put("appId", wechatProps.getAppId() == null || wechatProps.getAppId().isBlank() ? null : wechatProps.getAppId());
+        res.put("channels", gateway.channels());
         res.put("currency", "CNY");
-        res.put("notifyConfigured", realPay);
+        res.put("notifyConfigured", gateway.supportsNotify());
         return res;
     }
 
@@ -85,7 +82,7 @@ public class PaymentService {
         bizType = bizType.toUpperCase();
         String channel = trim(body.get("channel"));
         channel = channel == null ? "JSAPI" : channel.toUpperCase();
-        if (!CHANNELS.contains(channel)) throw new BizException("不支持的支付渠道：" + channel);
+        if (!gateway.channels().contains(channel)) throw new BizException("不支持的支付渠道：" + channel);
         Long bizId = Params.toLong(body.get("bizId"));
         BigDecimal amount;
         String description;
@@ -108,26 +105,14 @@ public class PaymentService {
             throw new BizException("不支持的支付业务类型：" + bizType);
         }
 
-        boolean realPay = props.payConfigured();
-        if (!realPay && !props.isMockEnabled()) throw new BizException("微信支付未配置，请设置商户参数或开启模拟支付");
-
-        String openid = null;
-        if (realPay && "JSAPI".equals(channel)) {
-            MemberOpenid bind = openidMapper.selectOne(new LambdaQueryWrapper<MemberOpenid>()
-                    .eq(MemberOpenid::getMemberId, user.memberId()).last("limit 1"));
-            if (bind == null || bind.getOpenid() == null || bind.getOpenid().isBlank()) {
-                throw new BizException("请先使用微信一键登录绑定会员后再支付");
-            }
-            openid = bind.getOpenid();
-        }
-
         // 复用短时间内的同业务待支付单，避免重复下单
         PaymentOrder existing = findPending(user.memberId(), bizType, bizId, channel, amount);
         if (existing != null) {
             boolean usable;
-            if (!realPay) {
+            if (gateway.mock()) {
                 usable = true;
             } else {
+                // 真实通道：需要已拿到预下单凭据且未过期（预留协议）
                 boolean hasPrepay = "JSAPI".equals(channel)
                         ? existing.getPrepayId() != null && !existing.getPrepayId().isBlank()
                         : existing.getCodeUrl() != null && !existing.getCodeUrl().isBlank();
@@ -152,28 +137,25 @@ public class PaymentService {
         o.setUpdatedAt(now);
         orderMapper.insert(o);
 
-        if (realPay) {
-            try {
-                if ("JSAPI".equals(channel)) {
-                    Map<String, Object> resp = payClient.createJsapi(o.getPayNo(), description, fen(o.getAmount()), openid);
-                    String prepayId = trim(resp.get("prepay_id"));
-                    if (prepayId == null) throw new BizException("微信下单未返回 prepay_id");
-                    o.setPrepayId(prepayId);
-                } else {
-                    Map<String, Object> resp = payClient.createNative(o.getPayNo(), description, fen(o.getAmount()));
-                    String codeUrl = trim(resp.get("code_url"));
-                    if (codeUrl == null) throw new BizException("微信下单未返回 code_url");
-                    o.setCodeUrl(codeUrl);
-                }
+        // 调用支付通道预下单；模拟通道无需预下单（返回空），真实通道返回 prepayId / codeUrl
+        try {
+            MemberOpenid bind = openidMapper.selectOne(new LambdaQueryWrapper<MemberOpenid>()
+                    .eq(MemberOpenid::getMemberId, user.memberId()).last("limit 1"));
+            String openid = bind == null ? null : bind.getOpenid();
+            Map<String, String> prepay = gateway.prepay(new PaymentGateway.PayRequest(
+                    o.getPayNo(), description, o.getAmount(), channel, openid));
+            if (prepay != null && !prepay.isEmpty()) {
+                if (prepay.get("prepayId") != null) o.setPrepayId(prepay.get("prepayId"));
+                if (prepay.get("codeUrl") != null) o.setCodeUrl(prepay.get("codeUrl"));
                 o.setUpdatedAt(LocalDateTime.now());
                 orderMapper.updateById(o);
-            } catch (RuntimeException e) {
-                o.setStatus("FAILED");
-                o.setUpdatedAt(LocalDateTime.now());
-                orderMapper.updateById(o);
-                if (e instanceof BizException be) throw be;
-                throw new BizException("微信支付下单失败：" + e.getMessage());
             }
+        } catch (RuntimeException e) {
+            o.setStatus("FAILED");
+            o.setUpdatedAt(LocalDateTime.now());
+            orderMapper.updateById(o);
+            if (e instanceof BizException be) throw be;
+            throw new BizException("支付下单失败：" + e.getMessage());
         }
         return view(o);
     }
@@ -195,20 +177,15 @@ public class PaymentService {
 
     public Map<String, Object> detail(LoginUser user, String payNo) {
         PaymentOrder o = requireOwned(user, payNo);
-        if (props.payConfigured() && "PENDING".equals(o.getStatus())) {
+        // 真实通道支持主动查单补单（预留）；模拟通道 query 返回 null，直接返回本地状态
+        if ("PENDING".equals(o.getStatus())) {
             try {
-                Map<String, Object> q = payClient.queryOrder(payNo);
-                String tradeState = trim(q.get("trade_state"));
-                if ("SUCCESS".equals(tradeState)) {
-                    Map<String, Object> amt = asMap(q.get("amount"));
-                    long totalFen = asLong(amt == null ? null : amt.get("total"), fen(o.getAmount()));
-                    String txId = trim(q.get("transaction_id"));
-                    Map<String, Object> payer = asMap(q.get("payer"));
-                    String openid = payer == null ? null : trim(payer.get("openid"));
-                    LocalDateTime paidAt = parseTime(trim(q.get("success_time")));
-                    PaymentOrder done = successService.complete(payNo, txId, fenToYuan(totalFen), openid, paidAt);
+                PaymentGateway.PayResult q = gateway.query(payNo);
+                if (q != null && q.success()) {
+                    BigDecimal paid = q.paidAmount() == null ? o.getAmount() : q.paidAmount();
+                    PaymentOrder done = successService.complete(payNo, q.transactionId(), paid, q.payerOpenid(), q.paidAt());
                     return view(done);
-                } else if ("CLOSED".equals(tradeState) || "REVOKED".equals(tradeState) || "PAYERROR".equals(tradeState)) {
+                } else if (q != null && q.closed()) {
                     LocalDateTime now = LocalDateTime.now();
                     orderMapper.update(null, new LambdaUpdateWrapper<PaymentOrder>()
                             .eq(PaymentOrder::getId, o.getId()).eq(PaymentOrder::getStatus, "PENDING")
@@ -218,16 +195,14 @@ public class PaymentService {
                     o = orderMapper.selectById(o.getId());
                 }
             } catch (BizException e) {
-                log.warn("查询微信支付单 {} 状态失败：{}", payNo, e.getMessage());
+                log.warn("查询支付单 {} 状态失败：{}", payNo, e.getMessage());
             }
         }
         return view(o);
     }
 
     public Map<String, Object> mockPay(LoginUser user, String payNo) {
-        if (props.payConfigured() || !props.isMockEnabled()) {
-            throw new BizException(403, "当前为微信支付正式模式，不支持模拟支付");
-        }
+        if (!gateway.mock()) throw new BizException(403, "当前支付通道不支持模拟支付");
         if (!user.isCustomer() || user.memberId() == null) throw new BizException(403, "仅顾客可支付");
         PaymentOrder o = requireOwned(user, payNo);
         if ("SUCCESS".equals(o.getStatus()) || "REFUNDED".equals(o.getStatus())) return view(o);
@@ -314,21 +289,17 @@ public class PaymentService {
         LocalDateTime now = LocalDateTime.now();
         String refundNo = "R" + DateTimeFormatter.ofPattern("yyyyMMddHHmmss").format(now)
                 + String.format("%06d", ThreadLocalRandom.current().nextInt(1000000));
-        String refundId;
+        // 通过支付通道退款：模拟通道同步成功；真实通道按其返回状态落库
+        PaymentGateway.RefundResult rr = gateway.refund(new PaymentGateway.RefundRequest(
+                o.getPayNo(), refundNo, paid, amount, reason));
+        if (rr == null) throw new BizException("支付通道未返回退款结果");
+        String refundId = rr.refundId();
+        String st = rr.status();
         String status;
-        if (props.payConfigured()) {
-            Map<String, Object> resp = payClient.refund(o.getPayNo(), refundNo, fen(paid), fen(amount), reason);
-            refundId = trim(resp.get("refund_id"));
-            String st = trim(resp.get("status"));
-            if ("SUCCESS".equalsIgnoreCase(st)) status = "SUCCESS";
-            else if ("CLOSED".equalsIgnoreCase(st) || "ABNORMAL".equalsIgnoreCase(st)) status = "FAILED";
-            else status = "PROCESSING";
-        } else if (props.isMockEnabled()) {
-            refundId = "MOCK" + refundNo;
-            status = "SUCCESS";
-        } else {
-            throw new BizException("支付系统未配置");
-        }
+        if ("SUCCESS".equalsIgnoreCase(st)) status = "SUCCESS";
+        else if ("CLOSED".equalsIgnoreCase(st) || "FAILED".equalsIgnoreCase(st) || "ABNORMAL".equalsIgnoreCase(st)) status = "FAILED";
+        else status = "PROCESSING";
+
         PaymentRefund r = new PaymentRefund();
         r.setRefundNo(refundNo);
         r.setPayNo(o.getPayNo());
@@ -357,16 +328,13 @@ public class PaymentService {
                 .eq(PaymentOrder::getBizType, bizType).eq(PaymentOrder::getBizId, bizId)
                 .eq(PaymentOrder::getStatus, "PENDING"));
         for (PaymentOrder o : pending) {
-            boolean canCloseLocal = true;
-            if (props.payConfigured() && (o.getPrepayId() != null || o.getCodeUrl() != null)) {
-                try {
-                    payClient.closeOrder(o.getPayNo());
-                } catch (Exception e) {
-                    canCloseLocal = false;
-                    log.warn("关闭微信支付单 {} 失败：{}", o.getPayNo(), e.getMessage());
-                }
+            try {
+                gateway.close(o.getPayNo());
+            } catch (Exception e) {
+                log.warn("关闭支付单 {} 失败：{}", o.getPayNo(), e.getMessage());
+                continue;
             }
-            if (canCloseLocal) markClosed(o);
+            markClosed(o);
         }
     }
 
@@ -379,30 +347,10 @@ public class PaymentService {
                 .set(PaymentOrder::getUpdatedAt, now));
     }
 
-    // ==================== 微信回调 ====================
-
-    public void handleWechatNotify(Map<String, String> headers, String body) {
-        if (!props.payConfigured()) throw new BizException(503, "微信支付未配置");
-        Map<String, Object> data = payClient.verifyAndDecryptNotify(headers, body);
-        String tradeState = trim(data.get("trade_state"));
-        if (!"SUCCESS".equals(tradeState)) return;
-        String payNo = trim(data.get("out_trade_no"));
-        if (payNo == null) throw new BizException("回调缺少商户订单号");
-        PaymentOrder o = requireOrder(payNo);
-        Map<String, Object> amt = asMap(data.get("amount"));
-        long totalFen = asLong(amt == null ? null : amt.get("total"), fen(o.getAmount()));
-        String txId = trim(data.get("transaction_id"));
-        Map<String, Object> payer = asMap(data.get("payer"));
-        String openid = payer == null ? null : trim(payer.get("openid"));
-        LocalDateTime paidAt = parseTime(trim(data.get("success_time")));
-        successService.complete(payNo, txId, fenToYuan(totalFen), openid, paidAt);
-    }
-
     // ==================== 内部辅助 ====================
 
     private Map<String, Object> view(PaymentOrder o) {
-        boolean realPay = props.payConfigured();
-        boolean mock = !realPay && props.isMockEnabled();
+        boolean mock = gateway.mock();
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("payNo", o.getPayNo());
         res.put("bizType", o.getBizType());
@@ -412,7 +360,7 @@ public class PaymentService {
         res.put("channel", o.getChannel());
         res.put("status", o.getStatus());
         res.put("mock", mock);
-        res.put("mode", realPay ? "WECHAT" : (mock ? "MOCK" : "UNCONFIGURED"));
+        res.put("mode", gateway.provider());
         res.put("transactionId", o.getTransactionId());
         res.put("paidAmount", o.getPaidAmount());
         res.put("paidAt", o.getPaidAt());
@@ -422,14 +370,14 @@ public class PaymentService {
         BigDecimal frozen = refundedOrProcessingSum(o.getPayNo());
         res.put("refundedAmount", refunded);
         res.put("refundableAmount", paid.subtract(frozen).max(ZERO));
+        // 真实通道预留字段：payParams 供小程序 wx.requestPayment 调起支付，codeUrl 供扫码支付展示
         res.put("payParams", null);
         res.put("codeUrl", null);
-        if (realPay && "PENDING".equals(o.getStatus())) {
-            if ("JSAPI".equals(o.getChannel()) && o.getPrepayId() != null) {
-                res.put("payParams", payClient.buildJsapiPayParams(o.getPrepayId()));
-            } else if ("NATIVE".equals(o.getChannel()) && o.getCodeUrl() != null) {
-                res.put("codeUrl", o.getCodeUrl());
-            }
+        if (!mock && "PENDING".equals(o.getStatus())) {
+            Map<String, Object> payParams = gateway.clientPayParams(new PaymentGateway.PaymentCredentials(
+                    o.getPayNo(), o.getChannel(), o.getPrepayId(), o.getCodeUrl()));
+            if (payParams != null) res.put("payParams", payParams);
+            if ("NATIVE".equals(o.getChannel()) && o.getCodeUrl() != null) res.put("codeUrl", o.getCodeUrl());
         }
         return res;
     }
@@ -476,38 +424,9 @@ public class PaymentService {
         return amount;
     }
 
-    private static long fen(BigDecimal yuan) {
-        return yuan.setScale(2, RoundingMode.HALF_UP).movePointRight(2).longValueExact();
-    }
-
-    private static BigDecimal fenToYuan(long fen) {
-        return BigDecimal.valueOf(fen).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    private static long asLong(Object o, long fallback) {
-        if (o == null) return fallback;
-        if (o instanceof Number n) return n.longValue();
-        try { return Long.parseLong(String.valueOf(o)); } catch (Exception e) { return fallback; }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> asMap(Object o) {
-        return o instanceof Map ? (Map<String, Object>) o : null;
-    }
-
     private static String trim(Object o) {
         if (o == null) return null;
         String s = String.valueOf(o).trim();
         return s.isEmpty() ? null : s;
-    }
-
-    /** 解析微信 RFC3339 时间（如 2026-12-29T19:40:00+08:00），失败则返回当前时间 */
-    private static LocalDateTime parseTime(String s) {
-        if (s == null || s.isBlank()) return LocalDateTime.now();
-        try {
-            return OffsetDateTime.parse(s, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toLocalDateTime();
-        } catch (Exception e) {
-            try { return LocalDateTime.parse(s, DateTimeFormatter.ISO_LOCAL_DATE_TIME); } catch (Exception ex) { return LocalDateTime.now(); }
-        }
     }
 }

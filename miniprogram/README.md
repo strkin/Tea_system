@@ -8,7 +8,7 @@
 2. AppID：`project.config.json` 中默认是占位 `"touristappid"`（游客模式 / 测试号也可运行）；正式发布请替换为已备案的小程序 AppID。`project.private.config.json` 未提交，可自行在本地生成。
 3. 本地联调：`project.config.json` 已设置 `"urlCheck": false`；如仍提示域名不合法，在开发者工具「详情 → 本地设置」勾选“不校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书”。`utils/config.js` 的 `baseUrl` 默认为 `http://localhost:8080`。
 4. 真机 / 体验版 / 正式版：必须把 `utils/config.js` 的 `baseUrl` 改成**已 ICP 备案的 HTTPS 域名**，并在小程序管理后台「开发管理 → 设置 → 服务器域名 → request 合法域名」中加入该域名；`http` 或未配置域名会被真机拦截。
-5. 登录与支付模式由后端 `GET /api/pay/config` 返回，且**两者相互独立**：`loginMode` 为 `MOCK` / `WECHAT` 决定登录取 code 的方式（本地稳定设备码 / `wx.login()`）；`payMode`（旧字段 `mode`、`mock`）决定支付走模拟还是真实。创建支付单后返回的 `order.mock` 是支付路径的最终依据（`true` → `mock-pay`，`false` → `wx.requestPayment`）。正式收款还需要后端配置真实小程序 AppID / AppSecret 与微信支付商户参数。
+5. 登录与支付模式由后端 `GET /api/pay/config` 返回，且**两者相互独立**：`loginMode` 为 `MOCK` / `WECHAT` 决定登录取 code 的方式（本地稳定设备码 / `wx.login()`）；`payMode` 当前固定为 `MOCK`——**后端不接入真实支付系统，统一走模拟支付通道（MockPaymentGateway）**，创建支付单返回的 `order.mock` 恒为 `true`，客户端调用 `mock-pay` 完成支付。`order.mock === false` 且返回 `payParams` 时走 `wx.requestPayment` 的分支已作为真实支付预留协议保留，后端接入真实 `PaymentGateway` 后无需修改小程序即可生效。真实微信登录需另行配置后端 `WECHAT_APP_ID` / `WECHAT_APP_SECRET` 与正式小程序 AppID。
 
 ## 二、目录结构
 
@@ -23,7 +23,7 @@ miniprogram/
 │   ├── request.js                         # wx.request 封装：Promise / token / code!=0 toast / 401 跳登录 / silent
 │   ├── auth.js                            # 登录态、页面守卫、模拟设备码 wx_mock_code
 │   ├── format.js                          # 金额两位小数、日期时间、字典与时长格式化
-│   ├── pay.js                             # 统一支付：创建支付单 → mock-pay 或 wx.requestPayment → 轮询查单
+│   ├── pay.js                             # 统一支付：创建支付单 → mock-pay（当前模拟）或 wx.requestPayment（真实支付预留）→ 轮询查单
 │   └── tabbar.js                          # 底部导航“消息”未读角标
 └── pages/
     ├── login/login                        # 微信一键登录 + 首次绑定 + 手机号密码登录 + 注册会员
@@ -70,9 +70,9 @@ tabBar（纯文字，无图片）顺序：首页 / 订厢 / 订单 / 消息 / �
 
 ### 4. 统一支付（`utils/pay.js`）
 - 创建支付单：`POST /api/pay/orders`，订厢 `{ bizType:'BOOKING', bizId, channel:'JSAPI' }`，充值 `{ bizType:'RECHARGE', amount, channel:'JSAPI' }`。
-- 订单 `mock === true`：调用 `POST /api/pay/orders/{payNo}/mock-pay`（body `{}`），查询支付单确认成功。
-- 订单 `mock === false`：调用 `wx.requestPayment(payParams)`；成功后每 1.5 秒轮询 `GET /api/pay/orders/{payNo}`，最多 10 次，直到 `status === 'SUCCESS'`；`CLOSED / FAILED / REFUNDED` 视为失败；次数耗尽仍非终态返回 `PENDING`（提示“支付结果确认中，请稍后在订单中查看”）；用户取消返回 `CANCELLED`。网络抖动继续重试。
-- 载入时的 `GET /api/pay/config` 仅用于登录方式判断（`loginMode`）；支付走模拟还是真实由创建支付单后返回的 `order.mock` 字段决定（`payMode` 仅用于登录页文案）。
+- 订单 `mock === true`（当前全部）：调用 `POST /api/pay/orders/{payNo}/mock-pay`（body `{}`），查询支付单确认成功。
+- 订单 `mock === false`（真实支付预留分支，当前后端不会返回）：调用 `wx.requestPayment(payParams)`；成功后每 1.5 秒轮询 `GET /api/pay/orders/{payNo}`，最多 10 次，直到 `status === 'SUCCESS'`；`CLOSED / FAILED / REFUNDED` 视为失败；次数耗尽仍非终态返回 `PENDING`（提示“支付结果确认中，请稍后在订单中查看”）；用户取消返回 `CANCELLED`。网络抖动继续重试。
+- 载入时的 `GET /api/pay/config` 仅用于登录方式判断（`loginMode`）；支付路径最终依据创建支付单后返回的 `order.mock`（当前固定为 `true`，模拟支付）。
 
 ### 5. 充值（`pages/mine`）
 - 档位来自 `GET /api/members/recharge-packages`（失败时展示与后端一致的默认档位：200/500/1000/2000）；点击档位即选中，或在自定义输入框输入金额（`type="digit"`，输入时自动过滤非数字、限制整数最多 5 位与小数最多 2 位）。
@@ -109,6 +109,6 @@ Get-ChildItem -Path $mp -Recurse -Filter *.json | ForEach-Object { Get-Content $
 - 订厢页使用“单个日期 + 开始/结束时间”的选择方式，**仅支持当天内时段**，跨天（如 23:00 ~ 次日 01:00）需分开预订；未实现改约、优惠券、到店核销、续时/结账等网页端高级功能（后端接口存在，但不在本次小程序需求内）。
 - 小程序端不提供存茶自助登记、取用、续存、取回操作，仅展示 `/api/tea` 列表；操作由门店在员工端完成。
 - 系统通知详情页只读（后端无回复通知接口）。
-- 真实微信登录 / 微信支付需要：正式 AppID + AppSecret、已备案 HTTPS 域名且配置 request 合法域名、已开通微信支付商户号并完成后端商户配置；本地 mock 模式无需这些配置。`touristappid` 无法调起真实微信支付。
+- 支付不接入真实支付系统：全部走模拟支付（`mock-pay`）；真实支付仅在后端通过 `PaymentGateway` 接口预留，当前无真实商户参数/证书/回调，`wx.requestPayment` 分支仅作为预留协议保留。真实微信登录需要：正式 AppID + AppSecret、已备案 HTTPS 域名且配置 request 合法域名；本地模拟登录无需这些配置。`touristappid` 无法使用真实微信登录。
 - 未使用图片资源：品牌 Logo、入口图标、头像均为文字 + CSS 渐变图形；tabBar 为纯文字。
 - 未在微信开发者工具 / 真机中运行（本次仅做静态校验，未启动后端、未联调）；模拟器/真机首次导入时如遇基础库差异，请以开发者工具编译结果为准。

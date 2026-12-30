@@ -1,11 +1,12 @@
 /**
  * 统一支付工具
  *
- * 流程（真实/模拟由服务端创建支付单后返回的 mock 字段决定）：
+ * 当前后端不接入真实支付系统，仅启用模拟支付通道（MockPaymentGateway），创建支付单返回 mock === true：
  *  1. POST /api/pay/orders  { bizType: 'BOOKING', bizId, channel: 'JSAPI' }
  *                       或 { bizType: 'RECHARGE', amount, channel: 'JSAPI' }
- *  2. 模拟单（mock === true）：POST /api/pay/orders/{payNo}/mock-pay（body {}）完成支付
- *  3. 真实单（mock === false）：wx.requestPayment(payParams)
+ *  2. 模拟单（mock === true，当前全部）：POST /api/pay/orders/{payNo}/mock-pay（body {}）完成支付
+ *  3. 真实单（mock === false，真实支付预留分支）：wx.requestPayment(payParams)
+ *       后端接入真实 PaymentGateway 后，只要支付单返回 mock === false 且 payParams 非空，本分支即自动生效
  *       成功后轮询 GET /api/pay/orders/{payNo}（每 1.5 秒一次、最多 10 次）直到 status === 'SUCCESS'
  *       轮询耗尽仍非终态 → PENDING（“支付结果确认中，请稍后在订单中查看”）
  *       用户取消支付 → CANCELLED
@@ -216,7 +217,7 @@ function unifiedPay(biz) {
           });
       }
 
-      // ---------- 真实微信支付 ----------
+      // ---------- 真实支付（预留：后端接入真实 PaymentGateway 后返回 mock=false + payParams 时生效） ----------
       if (!order.payParams) {
         return { status: 'FAILED', payNo: payNo, message: '支付参数缺失，无法调起微信支付' };
       }

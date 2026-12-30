@@ -1,6 +1,6 @@
 # 共享茶室包厢计时收费系统
 
-基于 Spring Boot 3 + MyBatis-Plus + MySQL 8 + Redis + Vue 3 + Element Plus + ECharts 的前后端分离项目，并配套**原生微信小程序**与**微信支付 APIv3 支付框架**，按《共享茶室包厢计时收费系统 需求文档》实现，覆盖“订厢 → 核销 → 计时计费 → 续时/换厢 → 结算 → 储值/优惠券/存茶 → 通知 → 统计”的完整业务闭环。
+基于 Spring Boot 3 + MyBatis-Plus + MySQL 8 + Redis + Vue 3 + Element Plus + ECharts 的前后端分离项目，并配套**原生微信小程序**与**统一支付层**（预留真实支付扩展接口，当前仅模拟支付、不接入真实支付系统），按《共享茶室包厢计时收费系统 需求文档》实现，覆盖“订厢 → 核销 → 计时计费 → 续时/换厢 → 结算 → 储值/优惠券/存茶 → 通知 → 统计”的完整业务闭环。
 
 ## 目录结构
 
@@ -9,20 +9,21 @@ tea-room-system/
 ├── backend/                             # Spring Boot 后端
 │   ├── src/main/java/com/tearoom/
 │   │   ├── common/                      # 统一返回、异常、鉴权拦截器、时间工具、Jackson 配置
-│   │   ├── config/                      # WechatProperties（微信登录/支付配置，全部读取环境变量）
+│   │   ├── config/                      # WechatProperties（微信登录配置）、SmsProperties（验证码配置），全部读取环境变量
 │   │   ├── entity/ mapper/              # 24 张业务表对应的实体与 Mapper
-│   │   ├── service/                     # 计费、订厢、结算、储值、存茶、统计、通知、操作日志、微信支付 v3（WechatPayClient/PaymentService/WechatAuthService）
+│   │   ├── pay/                         # 支付通道扩展接口 PaymentGateway + 默认模拟实现 MockPaymentGateway（真实支付预留接入点）
+│   │   ├── service/                     # 计费、订厢、结算、储值、存茶、统计、通知、操作日志、统一支付（PaymentService/PaymentSuccessService）、微信登录（WechatAuthService）
 │   │   └── controller/                  # REST 接口
 │   ├── src/main/resources/
 │   │   ├── schema.sql / data.sql        # 建表脚本与演示数据（启动时自动执行，幂等）
 │   │   ├── static/                      # 前端打包产物（由 frontend 构建生成）
 │   │   └── application.yml              # 数据库、Redis 配置（支持环境变量覆盖）
-│   └── src/test/.../BillingServiceTest、WechatPayClientTest  # 计费引擎 4 条 + 微信支付签名 2 条单元测试
+│   └── src/test/.../BillingServiceTest、MockPaymentGatewayTest  # 计费引擎 4 条 + 模拟支付通道契约 3 条单元测试
 ├── frontend/                            # Vue 3 + Vite 源码
 │   └── src/views/{Login,Admin,Customer,Messages}.vue + components/{BillDialog,NotificationBell,DateTimeRange,DateTimeField,BookingStepper}.vue
 ├── miniprogram/                         # 原生微信小程序（无需 npm 构建）：登录绑定、双价订厢、支付、订单、消息、存茶、充值
 ├── scripts/concurrency_test.py          # 并发订厢验证脚本（50 线程同时抢同一时段，验证只成功 1 单）
-├── docs/微信小程序与支付接入说明.md       # 微信小程序导入、微信支付配置、接口与联调步骤
+├── docs/微信小程序与支付接入说明.md       # 微信小程序导入、统一支付接口（模拟支付）与真实支付扩展指南
 ├── docs/reference/                      # 调研工具清单、可参考论文清单
 └── tools/redis/                         # 本地 Redis for Windows（不入库，见 .gitignore）
 ```
@@ -47,7 +48,7 @@ java -jar target/tea-room-backend-1.0.0.jar
 ```
 
 4. 浏览器访问 <http://localhost:8080>。
-5. **微信小程序**：用微信开发者工具导入 `miniprogram/` 目录，默认后端地址 `http://localhost:8080`（详见 `docs/微信小程序与支付接入说明.md`）。本地未配置微信商户参数时自动使用**模拟模式**（模拟微信登录 + 模拟支付）；配置 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`、`WECHAT_MCH_ID`、`WECHAT_API_V3_KEY`、`WECHAT_MCH_SERIAL_NO`、`WECHAT_PRIVATE_KEY_PATH`、`WECHAT_PLATFORM_CERT_PATH`、`WECHAT_PAY_NOTIFY_URL` 后自动切换为真实微信登录与微信支付 v3（生产环境请同时设置 `WECHAT_PAY_MOCK=false`）。
+5. **微信小程序**：用微信开发者工具导入 `miniprogram/` 目录，默认后端地址 `http://localhost:8080`（详见 `docs/微信小程序与支付接入说明.md`）。**支付不接入真实支付系统**：统一走模拟支付通道（创建支付单 → `mock-pay` 即时成功 → 幂等履约，流程与真实支付一致），并通过 `PaymentGateway` 接口预留真实支付扩展点（新增实现类 + `PAYMENT_PROVIDER` 切换即可接入）；小程序登录默认模拟（稳定设备码），配置 `WECHAT_APP_ID`、`WECHAT_APP_SECRET` 后启用真实微信登录，`WECHAT_MOCK_ENABLED=false` 关闭登录模拟。
 
 ### 演示账号（密码均为 `123456`）
 
@@ -89,7 +90,7 @@ npm run build
 | 存茶台账 | 寄存登记、自动罐号、剩余量自动扣减、按克取用（超量拦截）、取用流水、临期 / 过期提醒；**顾客可自助寄存茶叶**（在线填写茶名、品类、重量、寄存日期、保质期，提交后自动分配罐号并生成到期日与消息通知）；**续存、取回、报损、盘点**（盘点按账面与实盘差异生成调整流水，剩余量恒等于入库减累计取用/调整） |
 | 消息通知与会话中心 | 站内消息：订厢成功、支付成功、取消退款、**改约成功**、开台、续时、换厢、结算完成、**爽约提醒**、**待支付超时自动取消**、**预订功能受限**、充值到账、储值余额不足、存茶登记、存茶临期/过期；定时任务：**待支付超时自动取消**、开场前 30 分钟提醒、释放前 15 分钟提醒（顾客+店员）、超时自动标记并提醒、存茶临期提醒、**迟到爽约自动处理与信用限制**；消息按业务对象聚合为**会话**（同一订厢单的订厢→支付→开台→续时→结算消息归为一个会话，存茶按罐、账户按会员），顶栏“消息”进入消息中心：桌面端左列表右详情、移动端列表→会话详情页（按日分隔的对话气泡、打开即已读、按会话类型提供“查看我的订厢单 / 查看我的存茶 / 去充值 / 前往运营台处理”等跳转）；运营台可“立即检查提醒” |
 | 客服会话（顾客 ↔ 客服 / 员工 ↔ 员工） | 顾客端顶栏提供“联系客服”，消息中心空状态也有入口：进入自己专属的客服会话，可直接发文字消息，客服回复会出现在同一对话中（气泡区分“我”与“客服 · 姓名（电话）”），未读计入消息铃铛角标；**客服（`CUSTOMER_SERVICE`）**与店长/店员均可在消息中心“客服会话”中查看并回复顾客会话（显示顾客昵称与手机号、未读红点）；员工可点“＋ 发起会话”选择**顾客**（主动联系，进入该顾客的客服会话）或**店员**（同事会话，仅双方可见）；发送支持 Enter 发送 / Shift+Enter 换行，打开会话即已读，对话 4 秒、会话列表 5 秒自动刷新；越权访问他人会话返回 403。**所有客服姓名后统一显示联系电话**：顾客端与员工端消息气泡、员工“发起会话”通讯录、同事会话标题、员工管理列表均显示为 `客服姓名（手机号）`；新增客服时手机号为必填项 |
-| 微信小程序与支付 | **原生微信小程序**（`miniprogram/`）：微信一键登录 + 首次绑定手机号密码、会员概览与未读角标、日期/时间独立选择订厢、分时/包段双价（更省默认选中）、统一支付、订单列表/取消、客服会话与通知、储值充值、我的存茶。**真实支付框架**：微信支付 APIv3（JSAPI 小程序 / NATIVE 扫码），统一支付单 `t_payment_order` 与退款单 `t_payment_refund`；商户 RSA 签名下单/查单/关单/退款、平台证书回调验签 + AES-256-GCM 解密、金额校验与幂等履约（订厢支付/储值充值）；取消订厢、改约退差自动发起退款并关闭待支付单。未配置商户参数时默认使用流程一致的模拟模式（`mock-pay`），便于本地演示；配置方法见 `docs/微信小程序与支付接入说明.md` |
+| 微信小程序与统一支付 | **原生微信小程序**（`miniprogram/`）：微信一键登录 + 首次绑定手机号密码、会员概览与未读角标、日期/时间独立选择订厢、分时/包段双价（更省默认选中）、统一支付、订单列表/取消、客服会话与通知、储值充值、我的存茶。**统一支付层（当前仅模拟支付，不接入真实支付系统）**：`PaymentGateway` 支付通道接口 + 默认 `MockPaymentGateway`（`payment.provider=mock`），统一支付单 `t_payment_order` 与退款单 `t_payment_refund`，支持订厢支付（BOOKING）/储值充值（RECHARGE）、JSAPI/NATIVE 渠道、取消订厢与改约退差退款、支付成功幂等履约（`PaymentSuccessService`）；**真实支付预留接口**：新增 `PaymentGateway` 实现（预下单/查单/关单/退款/前端调起参数/回调验签）并切换 `payment.provider` 即可接入，接口协议、`prepay_id/code_url` 字段与 `mock=false + payParams` 分支均已预留，详见 `docs/微信小程序与支付接入说明.md` |
 | 操作日志 | 包厢与价格规则变更、充值、发券、改约、取消、人工减免、结算、存茶续存/取回/报损/盘点等写入 `t_operation_log`；店长可在统计报表页查看最近 30 条、接口 `GET /api/logs` |
 | 营业统计 | 营收、订单数、客单价、储值消耗、复购率、每日营收、包厢利用率、分时段热度，ECharts 图表 |
 | 运营规则与会员信用 | 新增 `t_sys_config`，9 项规则可在“包厢与价格 → 运营规则”由店长修改并立即生效：待支付超时分钟数、全额/半额退款提前小时数、半额档退款比例、开场前提醒分钟、释放前提醒分钟、迟到保留分钟、爽约限制次数（0 为不限）、限制预订天数；会员累计爽约达到限制次数后自动禁止预订 N 天（`t_member.no_show_count`、`blacklist_until`），店长可“解除限制”并清零爽约次数；规则修改、自动取消、自动爽约与解除限制均写入操作日志 |
@@ -107,7 +108,7 @@ python scripts/concurrency_test.py --threads 50
 
 ## 仍未完成或简化处理的部分
 
-- **支付**：小程序已接入微信支付 APIv3 真实支付框架（JSAPI/NATIVE、回调验签解密、退款、幂等履约），但仓库不包含真实 AppID/商户号/私钥/平台证书与公网 HTTPS 回调域名，真实微信网络交互需自行配置后联调；回调使用固定平台证书文件验签（未做证书自动轮换），退款以同步接口返回为准（未接退款异步通知）；网页端旧 `POST /api/bookings/{id}/pay` 在线支付与旧 `/api/members/me/recharge` 仍为原有演示模拟逻辑，网页端储值余额支付不受影响。
+- **支付（不接入真实支付，仅预留接口）**：按要求不接入微信支付、支付宝等任何真实支付系统，`/api/pay/**` 全部由 `MockPaymentGateway` 模拟通道处理（`mock-pay` 即时成功、退款即时成功，不产生真实资金流）；真实支付仅通过 `PaymentGateway` 接口预留扩展点（预下单/查单/关单/退款/前端调起参数/异步回调解析），接入时新增实现类并切换 `payment.provider` 即可，不改业务层、接口协议、数据库表与小程序调用方式，仓库中不包含任何真实支付商的签名/证书/回调验签代码。网页端旧 `POST /api/bookings/{id}/pay` 在线支付与旧 `/api/members/me/recharge` 仍为原有演示模拟逻辑，网页端储值余额支付不受影响。
 - **即时通讯**：文字消息采用 1~5 秒轮询刷新，未引入 WebSocket 长连接；不支持语音/视频通话；图片、文件、快捷话术等富媒体消息未支持。
 - **短信通道与站内通知**：验证码服务默认使用**演示模式**（`SMS_MOCK_ENABLED=true`）：不真正发短信，验证码通过接口 `devCode` 返回并自动填入页面，同时写入后端日志；接入阿里云/腾讯云等真实短信网关需实现 `SmsSender` 并关闭演示模式（关闭后当前代码会提示短信通道未配置，避免假发送）。站内通知仍仅支持 `t_notification`，短信、微信模板消息未接入。
 - **多门店 / 加盟管控**：系统面向单店与小型连锁，未做多门店数据隔离与总部管控。
@@ -124,7 +125,7 @@ python scripts/concurrency_test.py --threads 50
 - `GET /api/coupons?memberId=`、`GET /api/coupons/me`、`POST /api/coupons`
 - `GET/POST /api/tea`（POST 员工可为任意会员登记，顾客自助寄存仅能为本人）、`POST /api/tea/{id}/consume`、`GET /api/tea/{id}/usages`、`GET /api/tea/reminders`、`POST /api/tea/{id}/renew`、`POST /api/tea/{id}/take-back`、`POST /api/tea/{id}/loss`、`POST /api/tea/{id}/inventory`
 - `POST /api/members/{id}/recharge`（员工充值）、`GET /api/members/recharge-packages`（充值档位）、`POST /api/members/me/recharge`（顾客自助充值）、`POST /api/members/{id}/reset-credit`（店长解除预订限制并清零爽约次数）、`GET /api/members/me`
-- `GET /api/pay/config`（公开：支付/登录模式，MOCK 或 WECHAT）、`POST /api/pay/orders`（统一支付下单：`{bizType:"BOOKING",bizId,channel:"JSAPI"}` 或 `{bizType:"RECHARGE",amount,channel:"JSAPI"}`）、`GET /api/pay/orders/{payNo}`（查单，真实模式主动向微信补单）、`POST /api/pay/orders/{payNo}/mock-pay`（仅模拟模式）、`POST /api/pay/orders/{payNo}/refund`（仅店长：退款 `{amount?,reason?}`）、`POST /api/pay/notify/wechat`（微信支付回调，验签 + AES-256-GCM 解密，白名单免 token）
+- `GET /api/pay/config`（公开：当前支付通道 `mode/payMode/provider`、`mock`、可用渠道与小程序登录模式 `loginMode`）、`POST /api/pay/orders`（统一支付下单：`{bizType:"BOOKING",bizId,channel:"JSAPI"}` 或 `{bizType:"RECHARGE",amount,channel:"JSAPI"}`）、`GET /api/pay/orders/{payNo}`（查单；真实通道预留主动查单补单）、`POST /api/pay/orders/{payNo}/mock-pay`（模拟支付成功，仅模拟通道可用）、`POST /api/pay/orders/{payNo}/refund`（仅店长：退款 `{amount?,reason?}`）；真实支付异步回调地址为预留项，接入时新增并加入鉴权白名单
 - `GET/PUT /api/config`（运营规则列表 / 修改，仅店长可改）
 - `GET /api/stats/overview?from=&to=`、`GET /api/logs?limit=30`（店长）
 - `GET /api/notifications/conversations`（会话列表）、`GET /api/notifications/conversation?bizType=&bizId=`（会话详情，打开即标已读）、`GET /api/notifications`、`GET /api/notifications/unread-count`（系统通知未读 + 客服会话未读）、`POST /api/notifications/{id}/read`、`POST /api/notifications/read-all`、`POST /api/notifications/run-tasks`（员工触发一轮检查，返回待支付超时取消/开场提醒/释放提醒/超时/存茶临期/爽约数量）
@@ -137,6 +138,6 @@ python scripts/concurrency_test.py --threads 50
 
 ## 参考文档
 
-- `docs/微信小程序与支付接入说明.md`：微信小程序导入与登录绑定流程、微信支付 APIv3 配置（环境变量/证书/回调）、支付与退款接口、本地模拟联调步骤、已知限制
+- `docs/微信小程序与支付接入说明.md`：微信小程序导入与登录绑定流程、统一支付接口（模拟支付）、`PaymentGateway` 真实支付扩展指南、本地模拟联调步骤、已知限制
 - `docs/reference/参考-调研分析工具清单.md`：文献检索入口清单与用法
 - `docs/reference/参考-可供参考的论文清单.md`：检索整理的可参考论文（R1–R24 + 待核对线索），本轮的“运营规则可配置、待支付超时自动释放、爽约信用限制、并发测试”即对应其中 R7/R8/R9/R20 等条目
