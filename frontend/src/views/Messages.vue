@@ -25,7 +25,7 @@
             <el-button v-else-if="isStaff" type="primary" round @click="openNewChat">发起会话</el-button>
           </div>
         </div>
-        <div v-for="c in convs" :key="c.key" class="conv-item"
+        <div v-for="c in convPager.rows" :key="c.key" class="conv-item"
              :class="{ active: activeKey === c.key, unread: c.unreadCount > 0 }" @click="openConv(c)">
           <div class="conv-avatar" :class="c.category">{{ catChar(c.category) }}</div>
           <div class="conv-main">
@@ -41,6 +41,9 @@
             </div>
             <div class="conv-meta" v-if="c.subtitle">{{ c.subtitle }}</div>
           </div>
+        </div>
+        <div class="conv-pager" v-if="convPager.total > convPager.size">
+          <AppPager v-model:page="convPager.page" v-model:size="convPager.size" :total="convPager.total" :page-sizes="[8, 16, 30]" align="center" :hide-on-single="false" />
         </div>
         <p class="list-foot muted">{{ isServiceAgent ? '仅显示与顾客、同事的会话；顾客咨询与同事消息会实时刷新，打开会话即已读。' : '顾客咨询与同事消息会实时刷新；系统每 60 秒自动检查开场提醒、释放提醒、超时占用、存茶临期与爽约订单；打开会话即已读。' }}</p>
       </aside>
@@ -155,6 +158,8 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'v
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import api from '../api'
+import AppPager from '../components/AppPager.vue'
+import { usePager } from '../utils/usePager'
 
 const router = useRouter()
 const route = useRoute()
@@ -170,6 +175,7 @@ const convs = computed(() => [
   ...chats.value.map(c => ({ ...c, key: 'chat-' + c.id, source: 'chat', category: c.type === 'INTERNAL' ? 'internal' : 'service' })),
   ...notis.value.map(c => ({ ...c, source: 'notify' }))
 ])
+const convPager = usePager(convs, 8)
 const detail = ref(null)
 const activeKey = ref('')
 const loading = ref(true)
@@ -485,6 +491,8 @@ onBeforeUnmount(() => {
 .unread-badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #d9534f; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 .conv-meta { margin-top: 4px; font-size: 11.5px; color: #9aa8a5; }
 .list-foot { margin: auto 0 0; padding: 10px 14px; line-height: 1.6; border-top: 1px dashed #e2eeeb; flex: none; }
+.conv-pager { flex: none; padding: 0 10px 8px; }
+.conv-pager :deep(.app-pager) { margin-top: 4px; }
 
 .conv-detail { flex: 1; min-width: 0; background: #fff; border: 1px solid #e3efed; border-radius: 14px; box-shadow: 0 2px 12px rgba(20, 82, 76, .06); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .detail-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #e8f2f0; background: #f8fcfb; flex: none; }

@@ -91,12 +91,17 @@
         </div>
 
         <div class="card">
-          <div class="card-title">我的订厢单 <el-button size="small" round @click="refreshOrders">刷新</el-button></div>
+          <div class="card-title">我的订厢单
+            <span class="flex">
+              <span class="muted" style="font-weight:400">共 {{ bookingsPager.total }} 单</span>
+              <el-button size="small" round @click="refreshOrders">刷新</el-button>
+            </span>
+          </div>
           <div v-if="!myBookings.length" class="empty-box">
             <p>还没有订厢记录</p>
             <el-button type="primary" round @click="switchTab('book')">去订包厢</el-button>
           </div>
-          <div v-for="row in myBookings" :key="row.id" class="order-card">
+          <div v-for="row in bookingsPager.rows" :key="row.id" class="order-card">
             <div class="order-head">
               <div><b class="room-name">{{ row.roomName }}</b><span class="order-time">{{ row.startTime.slice(5, 16) }} ~ {{ row.endTime.slice(5, 16) }}</span></div>
               <el-tag size="small" round :type="bookingTag(row.status)">{{ bookingStatus(row.status) }}</el-tag>
@@ -117,18 +122,20 @@
               <el-button size="small" round plain type="danger" @click="cancel(row)">取消</el-button>
             </div>
           </div>
+          <AppPager v-model:page="bookingsPager.page" v-model:size="bookingsPager.size" :total="bookingsPager.total" :page-sizes="[5, 10, 20]" />
         </div>
 
         <div class="card">
-          <div class="card-title">我的账单</div>
+          <div class="card-title">我的账单 <span class="muted" style="font-weight:400">共 {{ billsPager.total }} 张</span></div>
           <div v-if="!myBills.length" class="empty-box small"><p>暂无账单</p></div>
-          <div v-for="b in myBills" :key="b.id" class="bill-row">
+          <div v-for="b in billsPager.rows" :key="b.id" class="bill-row">
             <div>
               <div class="bill-title">{{ b.roomName }} · 实付 ￥{{ b.paidAmount }}</div>
               <div class="muted">{{ b.billNo }} · {{ b.settledAt }}</div>
             </div>
             <el-button size="small" round @click="openBill(b)">查看明细</el-button>
           </div>
+          <AppPager v-model:page="billsPager.page" v-model:size="billsPager.size" :total="billsPager.total" :page-sizes="[5, 10, 20]" />
         </div>
       </section>
 
@@ -136,7 +143,7 @@
       <section v-show="tab === 'tea'" class="tab-panel">
         <div class="card">
           <div class="card-title">
-            <span>我的存茶 <span class="muted" style="font-weight:400">共 {{ myTea.length }} 罐</span></span>
+            <span>我的存茶 <span class="muted" style="font-weight:400">共 {{ teaPager.total }} 罐</span></span>
             <span class="title-btns">
               <el-button size="small" type="primary" round @click="openStoreTea">+ 寄存茶叶</el-button>
               <el-button size="small" round @click="loadTea">刷新</el-button>
@@ -147,7 +154,7 @@
             <span class="muted">在线登记后自动分配罐号，到店把茶叶交给店员贴签即可</span>
             <div style="margin-top:12px"><el-button type="primary" round @click="openStoreTea">立即寄存</el-button></div>
           </div>
-          <div v-for="t in myTea" :key="t.id" class="tea-item">
+          <div v-for="t in teaPager.rows" :key="t.id" class="tea-item">
             <div class="tea-head">
               <div><b>{{ t.teaName }}</b><span class="tea-cat">{{ t.category }}</span></div>
               <el-tag size="small" round v-if="t.status !== 1" type="info">{{ t.status === 3 ? '已取回' : '已报损' }}</el-tag>
@@ -159,6 +166,7 @@
             <div class="muted">寄存 {{ t.storageDate }} · 到期 {{ t.expireDate }}</div>
             <div class="tea-actions"><el-button size="small" round @click="openTeaUsages(t)">取用流水</el-button></div>
           </div>
+          <AppPager v-model:page="teaPager.page" v-model:size="teaPager.size" :total="teaPager.total" :page-sizes="[5, 10, 20]" />
         </div>
       </section>
     </main>
@@ -239,7 +247,7 @@
     <!-- 优惠券 -->
     <el-dialog v-model="couponVisible" title="我的优惠券" width="560px" align-center>
       <div v-if="!myCoupons.length" class="empty-box small"><p>暂无优惠券</p></div>
-      <div v-for="c in myCoupons" :key="c.id" class="coupon-card" :class="{ disabled: c.status !== 0 }">
+      <div v-for="c in couponsPager.rows" :key="c.id" class="coupon-card" :class="{ disabled: c.status !== 0 }">
         <div class="coupon-left">
           <div class="coupon-face">{{ c.discountType === 2 ? (Number(c.faceValue) * 10).toFixed(1) + '折' : '￥' + c.faceValue }}</div>
           <div class="coupon-cond">满 {{ c.minAmount }} 可用</div>
@@ -250,11 +258,12 @@
           <el-tag size="small" round :type="c.status === 0 ? 'success' : 'info'" style="margin-top: 6px">{{ c.status === 0 ? '可使用' : c.status === 1 ? '已使用' : '已过期' }}</el-tag>
         </div>
       </div>
+      <AppPager v-model:page="couponsPager.page" v-model:size="couponsPager.size" :total="couponsPager.total" :page-sizes="[5, 10, 20]" />
     </el-dialog>
 
     <!-- 余额流水 -->
     <el-dialog v-model="txnVisible" title="储值流水" width="660px" align-center>
-      <el-table :data="myTxns" size="small" border empty-text="暂无流水">
+      <el-table :data="txnsPager.rows" size="small" border empty-text="暂无流水">
         <el-table-column label="时间" prop="createdAt" width="150" />
         <el-table-column label="类型" width="70">
           <template #default="{ row }">{{ ({ 1: '充值', 2: '赠送', 3: '消费', 4: '退款' }[row.txnType]) }}</template>
@@ -265,6 +274,7 @@
         <el-table-column label="赠送余额" prop="giftAfter" width="90" align="right" />
         <el-table-column label="备注" prop="remark" min-width="120" />
       </el-table>
+      <AppPager v-model:page="txnsPager.page" v-model:size="txnsPager.size" :total="txnsPager.total" :page-sizes="[5, 10, 20]" />
     </el-dialog>
 
     <!-- 改约 -->
@@ -290,12 +300,13 @@
     </el-dialog>
 
     <el-dialog v-model="usagesVisible" :title="'取用流水 · ' + (usageTarget?.teaName || '')" width="620px" align-center>
-      <el-table :data="usageList" size="small" border empty-text="暂无取用记录">
+      <el-table :data="usagesPager.rows" size="small" border empty-text="暂无取用记录">
         <el-table-column label="时间" prop="usedAt" width="150" />
         <el-table-column label="变动克数" prop="grams" width="90" align="right" />
         <el-table-column label="经办人" prop="operatorName" width="90" />
         <el-table-column label="备注" prop="remark" min-width="140" />
       </el-table>
+      <AppPager v-model:page="usagesPager.page" v-model:size="usagesPager.size" :total="usagesPager.total" :page-sizes="[5, 10, 20]" />
     </el-dialog>
 
     <!-- 自助充值 -->
@@ -393,6 +404,8 @@ import BookingStepper from '../components/BookingStepper.vue'
 import DateTimeField from '../components/DateTimeField.vue'
 import DateTimeRange from '../components/DateTimeRange.vue'
 import { defaultRange, nowStr, parseLocal } from '../utils/datetime'
+import AppPager from '../components/AppPager.vue'
+import { usePager } from '../utils/usePager'
 
 const router = useRouter()
 const route = useRoute()
@@ -566,9 +579,9 @@ async function openBill(row) { currentBill.value = await api.get(`/bills/${row.i
 
 // ---- 优惠券 / 流水 ----
 const couponVisible = ref(false)
-async function openMyCoupons() { await loadCoupons(); couponVisible.value = true }
+async function openMyCoupons() { await loadCoupons(); couponsPager.page = 1; couponVisible.value = true }
 const txnVisible = ref(false), myTxns = ref([])
-async function openMyTxns() { myTxns.value = await api.get('/members/me/transactions'); txnVisible.value = true }
+async function openMyTxns() { myTxns.value = await api.get('/members/me/transactions'); txnsPager.page = 1; txnVisible.value = true }
 
 // ---- 改约 ----
 const rescheduleVisible = ref(false), rescheduleRow = ref(null)
@@ -589,7 +602,15 @@ async function doReschedule() {
 
 // ---- 存茶 ----
 const usagesVisible = ref(false), usageTarget = ref(null), usageList = ref([])
-async function openTeaUsages(t) { usageTarget.value = t; usageList.value = await api.get(`/tea/${t.id}/usages`); usagesVisible.value = true }
+async function openTeaUsages(t) { usageTarget.value = t; usageList.value = await api.get(`/tea/${t.id}/usages`); usagesPager.page = 1; usagesVisible.value = true }
+
+// ---- 列表分页 ----
+const bookingsPager = usePager(myBookings, 5)
+const billsPager = usePager(myBills, 5)
+const teaPager = usePager(myTea, 5)
+const couponsPager = usePager(myCoupons, 5)
+const txnsPager = usePager(myTxns, 5)
+const usagesPager = usePager(usageList, 5)
 
 // ---- 自助充值 ----
 const rechargeVisible = ref(false), recharging = ref(false)

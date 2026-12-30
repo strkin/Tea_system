@@ -81,8 +81,13 @@
           </div>
 
           <div class="card">
-            <div class="card-title">订厢单 <el-button size="small" @click="loadBase">刷新</el-button></div>
-            <el-table :data="bookings.slice(0, 20)" size="small" border>
+            <div class="card-title">订厢单
+              <span class="flex">
+                <span class="muted" style="font-weight:400">共 {{ bookingsPager.total }} 单</span>
+                <el-button size="small" @click="loadBase">刷新</el-button>
+              </span>
+            </div>
+            <el-table :data="bookingsPager.rows" size="small" border>
               <el-table-column label="单号" prop="bookingNo" min-width="150" />
               <el-table-column label="顾客" prop="memberName" width="90" />
               <el-table-column label="包厢" prop="roomName" width="80" />
@@ -107,6 +112,7 @@
                 </template>
               </el-table-column>
             </el-table>
+            <AppPager v-model:page="bookingsPager.page" v-model:size="bookingsPager.size" :total="bookingsPager.total" />
           </div>
 
           <div class="card">
@@ -132,8 +138,13 @@
           </div>
 
           <div class="card">
-            <div class="card-title">最近账单 <el-button size="small" @click="loadBase">刷新</el-button></div>
-            <el-table :data="bills.slice(0, 8)" size="small" border empty-text="暂无账单">
+            <div class="card-title">账单记录
+              <span class="flex">
+                <span class="muted" style="font-weight:400">共 {{ billsPager.total }} 张</span>
+                <el-button size="small" @click="loadBase">刷新</el-button>
+              </span>
+            </div>
+            <el-table :data="billsPager.rows" size="small" border empty-text="暂无账单">
               <el-table-column label="账单号" prop="billNo" min-width="170" />
               <el-table-column label="顾客" prop="memberName" width="90" />
               <el-table-column label="包厢" prop="roomName" width="80" />
@@ -144,6 +155,7 @@
                 <template #default="{ row }"><el-button size="small" link type="primary" @click="openBill(row)">查看明细</el-button></template>
               </el-table-column>
             </el-table>
+            <AppPager v-model:page="billsPager.page" v-model:size="billsPager.size" :total="billsPager.total" />
           </div>
         </el-tab-pane>
 
@@ -193,8 +205,10 @@
         <!-- ================= 会员与储值 ================= -->
         <el-tab-pane label="会员与储值" name="members">
           <div class="card">
-            <div class="card-title">会员档案</div>
-            <el-table :data="members" size="small" border>
+            <div class="card-title">会员档案
+              <span class="muted" style="font-weight:400">共 {{ membersPager.total }} 位</span>
+            </div>
+            <el-table :data="membersPager.rows" size="small" border>
               <el-table-column label="姓名" prop="nickname" width="100" />
               <el-table-column label="手机号" prop="phone" width="130" />
               <el-table-column label="等级" prop="memberLevel" width="70" />
@@ -225,6 +239,7 @@
                 </template>
               </el-table-column>
             </el-table>
+            <AppPager v-model:page="membersPager.page" v-model:size="membersPager.size" :total="membersPager.total" />
           </div>
         </el-tab-pane>
 
@@ -233,13 +248,14 @@
           <div class="card">
             <div class="card-title">
               存茶记录
-              <span>
+              <span class="flex">
+                <span class="muted" style="font-weight:400">共 {{ teaPager.total }} 罐</span>
                 <el-button size="small" type="primary" style="background:#14524c" @click="openTeaAdd">新增寄存</el-button>
               </span>
             </div>
             <el-alert v-if="teaReminders.length" type="warning" :closable="false" class="mb12"
               :title="'临期或已过期提醒：' + teaReminders.map(t => t.memberName + ' 的 ' + t.teaName + '（罐号 ' + t.canNo + '，' + (t.daysLeft < 0 ? '已过期 ' + Math.abs(t.daysLeft) + ' 天' : '还剩 ' + t.daysLeft + ' 天') + '）').join('；')" />
-            <el-table :data="teaList" size="small" border>
+            <el-table :data="teaPager.rows" size="small" border>
               <el-table-column label="罐号" prop="canNo" width="80" />
               <el-table-column label="顾客" prop="memberName" width="90" />
               <el-table-column label="茶名" prop="teaName" width="120" />
@@ -267,6 +283,7 @@
                 </template>
               </el-table-column>
             </el-table>
+            <AppPager v-model:page="teaPager.page" v-model:size="teaPager.size" :total="teaPager.total" />
           </div>
         </el-tab-pane>
 
@@ -302,8 +319,13 @@
             <div ref="chartHour" class="chart"></div>
           </div>
           <div class="card" v-if="canManage">
-            <div class="card-title">操作日志（最近 30 条）<el-button size="small" @click="loadLogs">刷新</el-button></div>
-            <el-table :data="opLogs" size="small" border empty-text="暂无日志">
+            <div class="card-title">操作日志
+              <span class="flex">
+                <span class="muted" style="font-weight:400">共 {{ logsPager.total }} 条</span>
+                <el-button size="small" @click="loadLogs">刷新</el-button>
+              </span>
+            </div>
+            <el-table :data="logsPager.rows" size="small" border empty-text="暂无日志">
               <el-table-column label="时间" prop="createdAt" width="150" />
               <el-table-column label="操作人" width="160">
                 <template #default="{ row }">{{ row.operatorRole }} #{{ row.operatorId }}</template>
@@ -314,6 +336,7 @@
               </el-table-column>
               <el-table-column label="详情" prop="detail" min-width="300" />
             </el-table>
+            <AppPager v-model:page="logsPager.page" v-model:size="logsPager.size" :total="logsPager.total" />
           </div>
         </el-tab-pane>
 
@@ -321,12 +344,13 @@
           <div class="card">
             <div class="card-title">员工账号
               <span class="flex">
+                <span class="muted" style="font-weight:400">共 {{ staffPager.total }} 人</span>
                 <el-button size="small" type="primary" style="background:#14524c" @click="openStaffDialog">＋ 新增员工</el-button>
                 <el-button size="small" @click="loadStaff">刷新</el-button>
               </span>
             </div>
             <p class="muted" style="margin-top:-4px">员工分为店长、店员、客服三类：店长可管理包厢价格、运营规则与员工；客服登录后直接进入消息中心，接待顾客咨询。</p>
-            <el-table :data="staffList" size="small" border empty-text="暂无员工">
+            <el-table :data="staffPager.rows" size="small" border empty-text="暂无员工">
               <el-table-column label="登录账号" prop="username" width="130" />
               <el-table-column label="姓名" width="220">
                 <template #default="{ row }">{{ staffDisplayName(row) }}</template>
@@ -349,7 +373,8 @@
                 </template>
               </el-table-column>
             </el-table>
-            <p class="muted mt8">演示账号：店长 manager / 店员 clerk / 客服 kefu，初始密码均为 123456。</p>
+            <AppPager v-model:page="staffPager.page" v-model:size="staffPager.size" :total="staffPager.total" />
+            <p class="muted mt8">演示账号：店长 manager / 店员 clerk（及 clerk02 ~ clerk10）/ 客服 kefu（及 kefu02、kefu03），初始密码均为 123456。</p>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -692,6 +717,8 @@ import BillDialog from '../components/BillDialog.vue'
 import NotificationBell from '../components/NotificationBell.vue'
 import DateTimeRange from '../components/DateTimeRange.vue'
 import DateTimeField from '../components/DateTimeField.vue'
+import AppPager from '../components/AppPager.vue'
+import { usePager } from '../utils/usePager'
 
 const router = useRouter()
 const route = useRoute()
@@ -1074,7 +1101,16 @@ const stats = ref(null)
 const chartDaily = ref(null), chartRoom = ref(null), chartHour = ref(null)
 const opLogs = ref([])
 let chartInstances = []
-async function loadLogs() { try { opLogs.value = await api.get('/logs', { params: { limit: 30 } }) } catch (e) {} }
+
+// ---- 列表分页 ----
+const bookingsPager = usePager(bookings, 10)
+const billsPager = usePager(bills, 10)
+const membersPager = usePager(members, 10)
+const teaPager = usePager(teaList, 10)
+const staffPager = usePager(staffList, 10)
+const logsPager = usePager(opLogs, 10)
+
+async function loadLogs() { try { opLogs.value = await api.get('/logs', { params: { limit: 200 } }) } catch (e) {} }
 async function loadStats() {
   stats.value = await api.get('/stats/overview', { params: { from: statRange.value?.[0], to: statRange.value?.[1] } })
   if (canManage) loadLogs()
