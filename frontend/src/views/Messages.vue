@@ -19,7 +19,7 @@
           <div class="empty-ico">{{ isCustomer ? '服' : '信' }}</div>
           <p>暂时没有消息</p>
           <span class="muted" v-if="isCustomer">有问题可以直接联系客服；订厢、支付、开场提醒等通知也会出现在这里</span>
-          <span class="muted" v-else>{{ isServiceAgent ? '顾客咨询与同事消息会出现在这里，也可以主动发起会话' : '同事消息与系统通知会出现在这里，可发起会话联系同事；顾客咨询仅客服可见' }}</span>
+          <span class="muted" v-else>{{ isServiceAgent ? '这里只显示与顾客、同事的会话；点击“＋ 发起会话”联系顾客或同事' : '同事消息与系统通知会出现在这里，可发起会话联系同事；顾客咨询仅客服可见' }}</span>
           <div class="empty-actions">
             <el-button v-if="isCustomer" type="primary" round @click="startServiceChat">联系客服</el-button>
             <el-button v-else-if="isStaff" type="primary" round @click="openNewChat">发起会话</el-button>
@@ -42,7 +42,7 @@
             <div class="conv-meta" v-if="c.subtitle">{{ c.subtitle }}</div>
           </div>
         </div>
-        <p class="list-foot muted">顾客咨询与同事消息会实时刷新；系统每 60 秒自动检查开场提醒、释放提醒、超时占用、存茶临期与爽约订单；打开会话即已读。</p>
+        <p class="list-foot muted">{{ isServiceAgent ? '仅显示与顾客、同事的会话；顾客咨询与同事消息会实时刷新，打开会话即已读。' : '顾客咨询与同事消息会实时刷新；系统每 60 秒自动检查开场提醒、释放提醒、超时占用、存茶临期与爽约订单；打开会话即已读。' }}</p>
       </aside>
 
       <!-- 会话详情 -->
@@ -73,7 +73,9 @@
                 <div class="chat-main">
                   <div class="chat-name">{{ senderLabel(m) }}</div>
                   <div class="chat-bubble">{{ m.content }}</div>
-                  <div class="chat-time">{{ m.createdAt.slice(5, 16) }}</div>
+                  <div class="chat-time">
+                    <span v-if="m.mine" class="read-tag" :class="{ 'is-read': m.read }">{{ m.read ? '已读' : '未读' }}</span>{{ m.createdAt.slice(5, 16) }}
+                  </div>
                 </div>
               </div>
             </template>
@@ -234,6 +236,8 @@ async function loadChats() {
   try { chats.value = await api.get('/chat/conversations') } catch (e) { chats.value = [] }
 }
 async function loadNotis() {
+  // 客服的消息中心只保留与顾客/同事的会话，不加载系统运营通知
+  if (isServiceAgent.value) { notis.value = []; return }
   try { notis.value = await api.get('/notifications/conversations') } catch (e) { notis.value = [] }
 }
 
@@ -403,7 +407,8 @@ async function pollDetail() {
     if (detail.value !== d) return
     const oldLast = d.messages?.length ? d.messages[d.messages.length - 1].id : 0
     const newLast = nd.messages?.length ? nd.messages[nd.messages.length - 1].id : 0
-    if (newLast !== oldLast || (nd.messages?.length || 0) !== (d.messages?.length || 0)) {
+    const readSig = ms => (ms || []).map(m => (m.mine ? (m.read ? '1' : '0') : '_')).join('')
+    if (newLast !== oldLast || (nd.messages?.length || 0) !== (d.messages?.length || 0) || readSig(nd.messages) !== readSig(d.messages)) {
       const stick = isNearBottom()
       nd.source = 'chat'
       nd.category = d.category
@@ -512,6 +517,8 @@ onBeforeUnmount(() => {
 .chat-bubble { background: #fff; border: 1px solid #e2eeec; border-radius: 4px 14px 14px 14px; padding: 9px 12px; font-size: 13.5px; line-height: 1.7; color: #2f3f3c; white-space: pre-wrap; word-break: break-word; box-shadow: 0 2px 8px rgba(20, 82, 76, .05); }
 .chat-row.mine .chat-bubble { background: #14524c; border-color: #14524c; color: #fff; border-radius: 14px 4px 14px 14px; box-shadow: 0 2px 10px rgba(20, 82, 76, .22); }
 .chat-time { font-size: 11px; color: #9aa8a5; margin: 4px 4px 0; }
+.read-tag { font-size: 11px; font-weight: 600; margin-right: 5px; color: #c98a2e; }
+.read-tag.is-read { color: #2f9a86; }
 .chat-input { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid #edf4f3; background: #fff; }
 .chat-input .el-textarea { flex: 1; }
 .chat-input .el-textarea__inner { border-radius: 12px; font-size: 13.5px; line-height: 1.6; padding: 8px 12px; }

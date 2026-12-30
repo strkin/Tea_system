@@ -36,6 +36,7 @@ function buildMessages(list, type) {
     out.push({
       id: m.id,
       mine: !!m.mine,
+      read: !!m.read,
       content: m.content || '',
       senderName: m.senderName || '',
       senderLabel: senderLabel(m, type),

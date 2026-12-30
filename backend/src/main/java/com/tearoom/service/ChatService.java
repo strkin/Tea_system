@@ -193,10 +193,41 @@ public class ChatService {
         res.put("type", c.getConvType());
         res.put("title", head[0]);
         res.put("subtitle", head[1]);
+        // 对方已读游标：用于给当前用户发出的消息标注 已读/未读
+        long otherCursor = otherReadCursor(c, user);
         List<Map<String, Object>> msgs = new ArrayList<>();
-        for (ChatMessage m : list) msgs.add(toMsg(m, user));
+        for (ChatMessage m : list) {
+            Map<String, Object> mm = toMsg(m, user);
+            if (Boolean.TRUE.equals(mm.get("mine"))) mm.put("read", m.getId() != null && m.getId() <= otherCursor);
+            msgs.add(mm);
+        }
         res.put("messages", msgs);
         return res;
+    }
+
+    /**
+     * 对方（收件方）已读游标：
+     * - 顾客视角：任一客服（STAFF）已读的最大游标；
+     * - 客服视角（顾客会话）：该顾客（MEMBER）的已读游标；
+     * - 同事会话：对方员工的已读游标。
+     */
+    private long otherReadCursor(ChatConversation c, LoginUser user) {
+        List<ChatRead> reads = readMapper.selectList(new LambdaQueryWrapper<ChatRead>()
+                .eq(ChatRead::getConversationId, c.getId()));
+        long cursor = 0L;
+        for (ChatRead r : reads) {
+            if (r.getLastReadMessageId() == null) continue;
+            if (user.isCustomer()) {
+                if ("STAFF".equals(r.getReaderType())) cursor = Math.max(cursor, r.getLastReadMessageId());
+            } else if (SERVICE.equals(c.getConvType())) {
+                if ("MEMBER".equals(r.getReaderType())) cursor = Math.max(cursor, r.getLastReadMessageId());
+            } else {
+                if ("STAFF".equals(r.getReaderType()) && !Objects.equals(r.getReaderId(), user.id())) {
+                    cursor = Math.max(cursor, r.getLastReadMessageId());
+                }
+            }
+        }
+        return cursor;
     }
 
     public Map<String, Object> send(LoginUser user, Long id, String content) {
@@ -388,6 +419,8 @@ public class ChatService {
         map.put("content", m.getContent());
         map.put("createdAt", m.getCreatedAt());
         map.put("mine", mine);
+        // 发出消息的已读状态：默认未读，detail 中按对方已读游标计算；非本人消息不展示
+        map.put("read", mine ? Boolean.FALSE : null);
         return map;
     }
 

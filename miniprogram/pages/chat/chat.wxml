@@ -28,7 +28,7 @@
           <view class="chat-main">
             <view class="chat-name">{{item.senderLabel}}</view>
             <view class="chat-bubble"><text user-select="{{true}}">{{item.content}}</text></view>
-            <view class="chat-time">{{item.timeText}}</view>
+            <view class="chat-time"><text wx:if="{{item.mine}}" class="chat-read {{item.read ? 'is-read' : ''}}">{{item.read ? '已读' : '未读'}}</text>{{item.timeText}}</view>
           </view>
         </view>
       </block>

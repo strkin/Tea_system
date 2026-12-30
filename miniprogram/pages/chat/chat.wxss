@@ -159,6 +159,14 @@ page {
   color: #9aa8a5;
   line-height: 1.4;
 }
+.chat-read {
+  margin-right: 10rpx;
+  font-weight: 600;
+  color: #c98a2e;
+}
+.chat-read.is-read {
+  color: #2f9a86;
+}
 
 /* ---------- 底部输入栏 ---------- */
 .input-bar {

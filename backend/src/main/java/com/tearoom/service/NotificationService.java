@@ -82,6 +82,11 @@ public class NotificationService {
         notificationMapper.insert(n);
     }
 
+    /** 客服角色（CUSTOMER_SERVICE）：消息中心只展示与顾客/同事的会话，不展示系统运营通知 */
+    private boolean isServiceRole(LoginUser user) {
+        return !user.isCustomer() && "CUSTOMER_SERVICE".equals(user.role());
+    }
+
     private void applyReceiver(LambdaQueryWrapper<Notification> w, LoginUser user) {
         if (user.isCustomer()) {
             if (user.memberId() == null) throw new BizException("当前账号不是会员");
@@ -93,6 +98,7 @@ public class NotificationService {
     }
 
     public List<Notification> list(LoginUser user) {
+        if (isServiceRole(user)) return new ArrayList<>();
         LambdaQueryWrapper<Notification> w = new LambdaQueryWrapper<>();
         applyReceiver(w, user);
         w.orderByDesc(Notification::getId).last("limit 100");
@@ -100,6 +106,7 @@ public class NotificationService {
     }
 
     public long unreadCount(LoginUser user) {
+        if (isServiceRole(user)) return 0;
         LambdaQueryWrapper<Notification> w = new LambdaQueryWrapper<>();
         applyReceiver(w, user);
         w.eq(Notification::getReadFlag, 0);
@@ -108,6 +115,7 @@ public class NotificationService {
     }
 
     public void markRead(Long id, LoginUser user) {
+        if (isServiceRole(user)) throw new BizException(403, "客服仅处理与顾客或同事的会话");
         Notification n = notificationMapper.selectById(id);
         if (n == null) throw new BizException("消息不存在");
         boolean mine = user.isCustomer()
@@ -121,6 +129,7 @@ public class NotificationService {
     }
 
     public void markAllRead(LoginUser user) {
+        if (isServiceRole(user)) return;
         LambdaUpdateWrapper<Notification> w = new LambdaUpdateWrapper<>();
         if (user.isCustomer()) {
             w.eq(Notification::getReceiverType, "MEMBER").eq(Notification::getReceiverId, user.memberId());
@@ -179,6 +188,7 @@ public class NotificationService {
 
     /** 会话列表：按业务对象聚合消息，返回每个会话的最后一条与未读数 */
     public List<Map<String, Object>> conversations(LoginUser user) {
+        if (isServiceRole(user)) return new ArrayList<>();
         LambdaQueryWrapper<Notification> w = new LambdaQueryWrapper<>();
         applyReceiver(w, user);
         w.orderByDesc(Notification::getId).last("limit 300");
@@ -216,6 +226,7 @@ public class NotificationService {
 
     /** 会话详情：按业务对象取全部消息，顺带把未读标为已读 */
     public Map<String, Object> conversation(LoginUser user, String bizType, Long bizId) {
+        if (isServiceRole(user)) throw new BizException(403, "客服仅处理与顾客或同事的会话");
         if (bizType == null || bizType.isBlank() || bizId == null) throw new BizException("消息参数不完整");
         LambdaQueryWrapper<Notification> w = new LambdaQueryWrapper<>();
         applyReceiver(w, user);
