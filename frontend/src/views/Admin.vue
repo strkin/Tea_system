@@ -87,7 +87,20 @@
                 <el-button size="small" @click="loadBase">刷新</el-button>
               </span>
             </div>
-            <el-table :data="bookingsPager.rows" size="small" border>
+            <div class="filter-bar">
+              <el-input v-model="bookingFilter.keyword" clearable placeholder="单号 / 顾客 / 手机号 / 包厢 / 入场码" style="width:250px" />
+              <el-select v-model="bookingFilter.status" clearable placeholder="全部状态" style="width:120px">
+                <el-option v-for="o in bookingStatusOptions" :key="o.value" :label="o.label" :value="o.value" />
+              </el-select>
+              <el-select v-model="bookingFilter.roomId" clearable placeholder="全部包厢" style="width:120px">
+                <el-option v-for="r in rooms" :key="r.id" :label="r.roomName" :value="r.id" />
+              </el-select>
+              <el-date-picker v-model="bookingFilter.range" type="daterange" value-format="YYYY-MM-DD"
+                range-separator="至" start-placeholder="使用开始日期" end-placeholder="使用结束日期" style="width:260px" />
+              <el-button @click="resetBookingFilter">重置</el-button>
+              <span class="muted filter-count">筛选结果 {{ bookingsPager.total }} / {{ bookings.length }} 单</span>
+            </div>
+            <el-table :data="bookingsPager.rows" size="small" border empty-text="暂无符合条件的订厢单">
               <el-table-column label="单号" prop="bookingNo" min-width="150" />
               <el-table-column label="顾客" prop="memberName" width="90" />
               <el-table-column label="包厢" prop="roomName" width="80" />
@@ -144,7 +157,18 @@
                 <el-button size="small" @click="loadBase">刷新</el-button>
               </span>
             </div>
-            <el-table :data="billsPager.rows" size="small" border empty-text="暂无账单">
+            <div class="filter-bar">
+              <el-input v-model="billFilter.keyword" clearable placeholder="账单号 / 顾客 / 手机号 / 包厢 / 订厢单号" style="width:270px" />
+              <el-select v-model="billFilter.payMethod" clearable placeholder="支付方式" style="width:120px">
+                <el-option label="在线支付" :value="1" />
+                <el-option label="储值余额" :value="2" />
+              </el-select>
+              <el-date-picker v-model="billFilter.range" type="daterange" value-format="YYYY-MM-DD"
+                range-separator="至" start-placeholder="结算开始日期" end-placeholder="结算结束日期" style="width:260px" />
+              <el-button @click="resetBillFilter">重置</el-button>
+              <span class="muted filter-count">筛选结果 {{ billsPager.total }} / {{ bills.length }} 张</span>
+            </div>
+            <el-table :data="billsPager.rows" size="small" border empty-text="暂无符合条件的账单">
               <el-table-column label="账单号" prop="billNo" min-width="170" />
               <el-table-column label="顾客" prop="memberName" width="90" />
               <el-table-column label="包厢" prop="roomName" width="80" />
@@ -708,7 +732,7 @@
 </template>
 
 <script setup>
-import { reactive, ref, computed, nextTick, onBeforeUnmount } from 'vue'
+import { reactive, ref, computed, nextTick, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
@@ -1102,13 +1126,78 @@ const chartDaily = ref(null), chartRoom = ref(null), chartHour = ref(null)
 const opLogs = ref([])
 let chartInstances = []
 
+// ---- 订厢单 / 账单条件查询 ----
+const bookingStatusOptions = [
+  { value: 0, label: '待支付' }, { value: 1, label: '已支付' }, { value: 2, label: '已核销' },
+  { value: 3, label: '已完成' }, { value: 4, label: '已取消' }, { value: 5, label: '已爽约' }
+]
+const memberPhone = computed(() => {
+  const m = {}
+  members.value.forEach(x => { m[x.id] = x.phone || '' })
+  return m
+})
+const norm = v => String(v == null ? '' : v).trim().toLowerCase()
+const blankVal = v => v === null || v === undefined || v === ''
+
+const bookingFilter = reactive({ keyword: '', status: null, roomId: null, range: [] })
+const billFilter = reactive({ keyword: '', payMethod: null, range: [] })
+
+const filteredBookings = computed(() => {
+  const kw = norm(bookingFilter.keyword)
+  const range = Array.isArray(bookingFilter.range) ? bookingFilter.range : []
+  const from = range[0] || '', to = range[1] || ''
+  return bookings.value.filter(b => {
+    if (!blankVal(bookingFilter.status) && Number(b.status) !== Number(bookingFilter.status)) return false
+    if (!blankVal(bookingFilter.roomId) && Number(b.roomId) !== Number(bookingFilter.roomId)) return false
+    const day = String(b.startTime || '').slice(0, 10)
+    if (from && day < from) return false
+    if (to && day > to) return false
+    if (kw) {
+      const hay = norm([b.bookingNo, b.memberName, memberPhone.value[b.memberId], b.roomName, b.entryCode].join(' '))
+      if (!hay.includes(kw)) return false
+    }
+    return true
+  })
+})
+const filteredBills = computed(() => {
+  const kw = norm(billFilter.keyword)
+  const range = Array.isArray(billFilter.range) ? billFilter.range : []
+  const from = range[0] || '', to = range[1] || ''
+  return bills.value.filter(bl => {
+    if (!blankVal(billFilter.payMethod) && Number(bl.payMethod) !== Number(billFilter.payMethod)) return false
+    const day = String(bl.settledAt || bl.createdAt || '').slice(0, 10)
+    if (from && day < from) return false
+    if (to && day > to) return false
+    if (kw) {
+      const hay = norm([bl.billNo, bl.bookingNo, bl.memberName, memberPhone.value[bl.memberId], bl.roomName].join(' '))
+      if (!hay.includes(kw)) return false
+    }
+    return true
+  })
+})
+function resetBookingFilter() {
+  bookingFilter.keyword = ''; bookingFilter.status = null; bookingFilter.roomId = null; bookingFilter.range = []
+}
+function resetBillFilter() {
+  billFilter.keyword = ''; billFilter.payMethod = null; billFilter.range = []
+}
+
 // ---- 列表分页 ----
-const bookingsPager = usePager(bookings, 10)
-const billsPager = usePager(bills, 10)
+const bookingsPager = usePager(filteredBookings, 10)
+const billsPager = usePager(filteredBills, 10)
 const membersPager = usePager(members, 10)
 const teaPager = usePager(teaList, 10)
 const staffPager = usePager(staffList, 10)
 const logsPager = usePager(opLogs, 10)
+
+watch(
+  () => [bookingFilter.keyword, bookingFilter.status, bookingFilter.roomId, (bookingFilter.range || []).join(',')],
+  () => { bookingsPager.page = 1 }
+)
+watch(
+  () => [billFilter.keyword, billFilter.payMethod, (billFilter.range || []).join(',')],
+  () => { billsPager.page = 1 }
+)
 
 async function loadLogs() { try { opLogs.value = await api.get('/logs', { params: { limit: 200 } }) } catch (e) {} }
 async function loadStats() {
@@ -1160,6 +1249,9 @@ onBeforeUnmount(() => { chartInstances.forEach(c => c && c.dispose()); chartInst
 .bf-item.full { grid-column: 1 / -1; }
 .bf-item > label { font-size: 12px; color: #6b7a77; font-weight: 600; padding-left: 2px; }
 .bf-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -2px 0 12px; }
+.filter-bar :deep(.el-date-editor) { max-width: 100%; }
+.filter-count { font-size: 12.5px; white-space: nowrap; }
 .quote-line { margin-top: 10px; font-size: 13px; color: #4a5f5b; background: #f5fbfa; border: 1px solid #e0eeeb; border-radius: 10px; padding: 8px 12px; line-height: 1.9; }
 .admin-plan-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
 .admin-plan { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-weight: 600; color: #21433f; cursor: pointer;
