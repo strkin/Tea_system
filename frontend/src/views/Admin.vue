@@ -21,7 +21,7 @@
             <div class="ops-stat"><div class="num">{{ opsSummary.todayRevenue }}</div><div class="lab">今日实收（元）</div></div>
           </div>
           <div class="card">
-            <div class="card-title">包厢实时状态 <span class="muted">空闲可预订 · 在用计费中
+            <div class="card-title">包厢实时状态 <span class="muted">空闲可预订 · 在用计费中 · 每 0.001 秒自动刷新
               <el-button size="small" style="margin-left:8px" @click="runNotifyTasks">立即检查提醒</el-button></span></div>
             <div class="room-grid">
               <div v-for="r in rooms" :key="r.id" class="room-card" :class="{ use: r.status === 2, fix: r.status === 3 }">
@@ -975,6 +975,46 @@ if (tab.value === 'rooms' && canManage) loadConfigs()
 if (tab.value === 'staff' && canManage) loadStaff()
 if (tab.value === 'teaStore') loadStoreAll()
 
+// ---- 包厢状态自动刷新：间隔 0.001 秒（1ms） ----
+// 采用「上一次完成后立即排下一次」的非叠加方式：同一时刻最多 1 个请求在途，不会堆积请求。
+// 浏览器对深层嵌套定时器有最小 4ms 钳制，因此实际频率 ≈ 1 / (请求耗时 + 1ms)，是浏览器下能达到的最高刷新频率。
+// 仅在「运营台」标签页且页面可见时轮询，离开标签页或切到后台自动暂停；数据无变化时不触发重新渲染。
+const ROOM_STATUS_POLL_MS = 1
+let roomPollTimer = null
+let roomPollDisposed = false
+let roomSnapshot = ''
+async function refreshRoomStatus() {
+  try {
+    const [r, s] = await Promise.all([
+      api.get('/rooms', { silent: true }), api.get('/sessions/active', { silent: true })
+    ])
+    const snap = JSON.stringify([r, s])
+    if (snap !== roomSnapshot) { roomSnapshot = snap; rooms.value = r; sessions.value = s }
+  } catch (e) {
+    // 刷新失败保留上次数据，间隔 1 秒再试，避免错误提示刷屏
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
+}
+function scheduleRoomPoll() {
+  if (roomPollDisposed || roomPollTimer) return
+  roomPollTimer = setTimeout(async () => {
+    roomPollTimer = null
+    if (roomPollDisposed || tab.value !== 'ops' || document.hidden) return
+    await refreshRoomStatus()
+    if (!roomPollDisposed && tab.value === 'ops' && !document.hidden) scheduleRoomPoll()
+  }, ROOM_STATUS_POLL_MS)
+}
+function stopRoomPoll() {
+  if (roomPollTimer) { clearTimeout(roomPollTimer); roomPollTimer = null }
+}
+function onRoomPollVisibility() {
+  if (document.hidden) { stopRoomPoll(); return }
+  if (tab.value === 'ops') scheduleRoomPoll()
+}
+watch(tab, name => { if (name === 'ops') scheduleRoomPoll(); else stopRoomPoll() })
+document.addEventListener('visibilitychange', onRoomPollVisibility)
+if (tab.value === 'ops') scheduleRoomPoll()
+
 const opsSummary = computed(() => {
   const d = new Date(); const p = n => String(n).padStart(2, '0')
   const todayStr = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
@@ -1434,7 +1474,11 @@ function renderCharts() {
     series: [{ type: 'line', smooth: true, data: s.hourlyHeat.map(x => x.count), itemStyle: { color: '#14524c' }, areaStyle: { color: 'rgba(20,82,76,.12)' } }]
   })
 }
-onBeforeUnmount(() => { chartInstances.forEach(c => c && c.dispose()); chartInstances = [] })
+onBeforeUnmount(() => {
+  chartInstances.forEach(c => c && c.dispose()); chartInstances = []
+  roomPollDisposed = true; stopRoomPoll()
+  document.removeEventListener('visibilitychange', onRoomPollVisibility)
+})
 
 // ---- 店内茶品 / 自助选茶 ----
 const storeTeaCategories = ['绿茶', '红茶', '乌龙茶', '黑茶', '白茶', '花茶', '其他']
