@@ -166,15 +166,6 @@
   margin-top: 24rpx;
   font-size: 26rpx;
 }
-.switch-line.double {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.link-sep {
-  color: #c0cdca;
-  margin: 0 10rpx;
-}
 .code-row {
   display: flex;
   align-items: center;

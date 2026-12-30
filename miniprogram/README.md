@@ -26,7 +26,7 @@ miniprogram/
 │   ├── pay.js                             # 统一支付：创建支付单 → mock-pay 或 wx.requestPayment → 轮询查单
 │   └── tabbar.js                          # 底部导航“消息”未读角标
 └── pages/
-    ├── login/login                        # 微信一键登录 + 首次绑定 + 手机号密码登录 + 注册会员 + 找回密码
+    ├── login/login                        # 微信一键登录 + 首次绑定 + 手机号密码登录 + 注册会员
     ├── index/index                        # 首页 / 会员概览 / 入口卡片 / 未读角标（tab）
     ├── booking/booking                    # 选日期与起止时间、查询可订、选包厢、双价报价、下单并支付（tab）
     ├── orders/orders                      # 订单列表、去支付、取消预订、入场码（tab）
@@ -43,7 +43,7 @@ tabBar（纯文字，无图片）顺序：首页 / 订厢 / 订单 / 消息 / �
 
 ### 1. 登录（`pages/login`、`utils/auth.js`）
 - **注册会员**：登录页“注册新账号”进入注册面板，手机号 → 获取验证码（`POST /api/auth/sms/send {phone, scene:'REGISTER'}`，演示环境返回 `devCode` 并自动填入）→ 昵称选填、设置密码/确认密码 → `POST /api/auth/register` 注册成功自动登录，并静默调用 `/api/auth/wx-login {code, phone, password}` 绑定当前微信，之后可一键登录。
-- **找回密码**：登录页“忘记密码？”进入找回面板，手机号 → 获取验证码（`scene:'RESET'`）→ 设置新密码/确认 → `POST /api/auth/password/reset`；成功后后端注销该会员旧登录 token，页面回到手机号密码登录面板并预填手机号。
+- 登录页不提供“找回密码”入口（后端 `/api/auth/password/reset` 与 `RESET` 验证码能力仍保留，未在页面展示）。
 - 页面 `onLoad` 先调用 `GET /api/pay/config`（`utils/pay.getPayConfig`），按 `loginMode` 决定取 code 的方式（与支付是否模拟无关；旧后端未返回 `loginMode` 时回退为 `mock ? 'MOCK' : 'WECHAT'`）。
 - **微信一键登录**：`loginMode === 'MOCK'` 时用本地持久化的稳定设备码（storage key `wx_mock_code`，形如 `mock_xxx`）作为 `code`；`loginMode === 'WECHAT'` 时调用 `wx.login()` 取 code；然后 `POST /api/auth/wx-login { code }`。
 - 返回 `needBind: true` 时切换到绑定面板（手机号 + 密码），提交时**重新取 code**（真实模式重新 `wx.login` 拿新 code；mock 模式为同一稳定设备码），再调用 `POST /api/auth/wx-login { code, phone, password }` 完成绑定并登录。

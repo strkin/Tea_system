@@ -8,7 +8,6 @@
       <div class="mode-tabs">
         <button type="button" class="mode-tab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
         <button type="button" class="mode-tab" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
-        <button type="button" class="mode-tab" :class="{ active: mode === 'reset' }" @click="switchMode('reset')">找回密码</button>
       </div>
 
       <!-- 登录 -->
@@ -22,9 +21,8 @@
           </el-form-item>
           <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="doLogin">登 录</el-button>
         </el-form>
-        <div class="form-links">
+        <div class="form-links single">
           <span @click="switchMode('register')">还没有账号？立即注册</span>
-          <span @click="switchMode('reset')">忘记密码？</span>
         </div>
         <div class="demo">
           <div class="demo-title">演示账号（密码均为 123456）</div>
@@ -37,15 +35,15 @@
       </template>
 
       <!-- 注册 -->
-      <el-form v-else-if="mode === 'register'" :model="regForm" label-position="top" class="mt12" @submit.prevent="doRegister">
+      <el-form v-else :model="regForm" label-position="top" class="mt12" @submit.prevent="doRegister">
         <el-form-item label="手机号">
           <el-input v-model="regForm.phone" maxlength="11" placeholder="请输入 11 位手机号" size="large" clearable />
         </el-form-item>
         <el-form-item label="短信验证码">
           <div class="code-row">
             <el-input v-model="regForm.code" maxlength="6" placeholder="6 位数字验证码" size="large" clearable />
-            <el-button size="large" class="code-btn" :disabled="countdowns.REGISTER > 0 || sendingScene === 'REGISTER'" :loading="sendingScene === 'REGISTER'" @click="sendCode('REGISTER')">
-              {{ countdowns.REGISTER > 0 ? countdowns.REGISTER + ' 秒后重发' : '获取验证码' }}
+            <el-button size="large" class="code-btn" :disabled="countdown > 0 || sendingCode" :loading="sendingCode" @click="sendCode">
+              {{ countdown > 0 ? countdown + ' 秒后重发' : '获取验证码' }}
             </el-button>
           </div>
         </el-form-item>
@@ -61,33 +59,8 @@
         <el-button type="primary" size="large" class="login-btn" :loading="submitting" @click="doRegister">注 册</el-button>
       </el-form>
       <div v-if="mode === 'register'" class="form-links single"><span @click="switchMode('login')">已有账号？返回登录</span></div>
-
-      <!-- 找回密码 -->
-      <template v-else>
-        <el-form :model="resetForm" label-position="top" class="mt12" @submit.prevent="doReset">
-          <el-form-item label="注册手机号">
-            <el-input v-model="resetForm.phone" maxlength="11" placeholder="请输入注册时使用的手机号" size="large" clearable />
-          </el-form-item>
-          <el-form-item label="短信验证码">
-            <div class="code-row">
-              <el-input v-model="resetForm.code" maxlength="6" placeholder="6 位数字验证码" size="large" clearable />
-              <el-button size="large" class="code-btn" :disabled="countdowns.RESET > 0 || sendingScene === 'RESET'" :loading="sendingScene === 'RESET'" @click="sendCode('RESET')">
-                {{ countdowns.RESET > 0 ? countdowns.RESET + ' 秒后重发' : '获取验证码' }}
-              </el-button>
-            </div>
-          </el-form-item>
-          <el-form-item label="新密码">
-            <el-input v-model="resetForm.newPassword" type="password" show-password maxlength="20" placeholder="6~20 位新密码" size="large" />
-          </el-form-item>
-          <el-form-item label="确认新密码">
-            <el-input v-model="resetForm.confirm" type="password" show-password maxlength="20" placeholder="请再次输入新密码" size="large" @keyup.enter="doReset" />
-          </el-form-item>
-          <el-button type="primary" size="large" class="login-btn" :loading="submitting" @click="doReset">重置密码</el-button>
-        </el-form>
-        <div class="form-links single"><span @click="switchMode('login')">想起密码了？返回登录</span></div>
-      </template>
-      <div class="mode-hint" v-if="mode !== 'login'">
-        {{ mode === 'register' ? '注册即成为普通会员（1 级、无折扣），可在小程序与网页端订厢、充值、存茶。' : '验证码将发送至注册手机号；重置成功后原登录状态将失效，需用新密码重新登录。' }}
+      <div class="mode-hint" v-if="mode === 'register'">
+        注册即成为普通会员（1 级、无折扣），可在小程序与网页端订厢、充值、存茶。
       </div>
     </div>
   </div>
@@ -103,14 +76,13 @@ const router = useRouter()
 const mode = ref('login')
 const loading = ref(false)
 const submitting = ref(false)
-const sendingScene = ref('')
-const countdowns = reactive({ REGISTER: 0, RESET: 0 })
-const timers = { REGISTER: null, RESET: null }
+const sendingCode = ref(false)
+const countdown = ref(0)
+let codeTimer = null
 const PHONE_RE = /^1[3-9]\d{9}$/
 
 const loginForm = reactive({ account: '', password: '' })
 const regForm = reactive({ phone: '', code: '', nickname: '', password: '', confirm: '' })
-const resetForm = reactive({ phone: '', code: '', newPassword: '', confirm: '' })
 
 function fill(account) {
   loginForm.account = account
@@ -151,48 +123,47 @@ function validPhone(phone) {
   return true
 }
 
-function validPassword(pwd, label) {
+function validPassword(pwd) {
   if (!pwd || pwd.length < 6 || pwd.length > 20) {
-    ElMessage.warning(`${label}长度需为 6~20 位`)
+    ElMessage.warning('密码长度需为 6~20 位')
     return false
   }
   if (pwd !== pwd.trim()) {
-    ElMessage.warning(`${label}不能包含首尾空格`)
+    ElMessage.warning('密码不能包含首尾空格')
     return false
   }
   return true
 }
 
-function startCountdown(scene, seconds) {
-  if (timers[scene]) clearInterval(timers[scene])
-  countdowns[scene] = Math.max(Number(seconds) || 60, 1)
-  timers[scene] = setInterval(() => {
-    countdowns[scene] -= 1
-    if (countdowns[scene] <= 0) {
-      countdowns[scene] = 0
-      clearInterval(timers[scene])
-      timers[scene] = null
+function startCountdown(seconds) {
+  if (codeTimer) clearInterval(codeTimer)
+  countdown.value = Math.max(Number(seconds) || 60, 1)
+  codeTimer = setInterval(() => {
+    countdown.value -= 1
+    if (countdown.value <= 0) {
+      countdown.value = 0
+      clearInterval(codeTimer)
+      codeTimer = null
     }
   }, 1000)
 }
 
-async function sendCode(scene) {
-  const phone = String(scene === 'REGISTER' ? regForm.phone : resetForm.phone).trim()
+async function sendCode() {
+  if (countdown.value > 0 || sendingCode.value) return
+  const phone = String(regForm.phone || '').trim()
   if (!validPhone(phone)) return
-  if (countdowns[scene] > 0 || sendingScene.value) return
-  sendingScene.value = scene
+  sendingCode.value = true
   try {
-    const data = await api.post('/auth/sms/send', { phone, scene })
+    const data = await api.post('/auth/sms/send', { phone, scene: 'REGISTER' })
     if (data?.devCode) {
-      if (scene === 'REGISTER') regForm.code = data.devCode
-      else resetForm.code = data.devCode
+      regForm.code = data.devCode
       ElMessage.success(`验证码已发送（演示验证码 ${data.devCode} 已自动填入）`)
     } else {
       ElMessage.success('验证码已发送，请查收短信')
     }
-    startCountdown(scene, data?.resendAfter || 60)
+    startCountdown(data?.resendAfter || 60)
   } catch (e) { /* 错误提示由 api 拦截器统一处理 */ } finally {
-    sendingScene.value = ''
+    sendingCode.value = false
   }
 }
 
@@ -200,7 +171,7 @@ async function doRegister() {
   const phone = regForm.phone.trim()
   if (!validPhone(phone)) return
   if (!/^\d{6}$/.test(String(regForm.code || '').trim())) return ElMessage.warning('请输入 6 位数字验证码')
-  if (!validPassword(regForm.password, '密码')) return
+  if (!validPassword(regForm.password)) return
   if (regForm.password !== regForm.confirm) return ElMessage.warning('两次输入的密码不一致')
   submitting.value = true
   try {
@@ -214,31 +185,8 @@ async function doRegister() {
   }
 }
 
-async function doReset() {
-  const phone = resetForm.phone.trim()
-  if (!validPhone(phone)) return
-  if (!/^\d{6}$/.test(String(resetForm.code || '').trim())) return ElMessage.warning('请输入 6 位数字验证码')
-  if (!validPassword(resetForm.newPassword, '新密码')) return
-  if (resetForm.newPassword !== resetForm.confirm) return ElMessage.warning('两次输入的新密码不一致')
-  submitting.value = true
-  try {
-    await api.post('/auth/password/reset', { phone, code: resetForm.code.trim(), newPassword: resetForm.newPassword })
-    ElMessage.success('密码已重置，请使用新密码登录')
-    loginForm.account = phone
-    loginForm.password = ''
-    resetForm.code = ''
-    resetForm.newPassword = ''
-    resetForm.confirm = ''
-    mode.value = 'login'
-  } catch (e) { /* 错误提示由 api 拦截器统一处理 */ } finally {
-    submitting.value = false
-  }
-}
-
 onBeforeUnmount(() => {
-  for (const scene of ['REGISTER', 'RESET']) {
-    if (timers[scene]) clearInterval(timers[scene])
-  }
+  if (codeTimer) clearInterval(codeTimer)
 })
 </script>
 

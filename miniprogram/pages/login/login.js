@@ -1,5 +1,5 @@
 /**
- * 登录 / 注册 / 找回密码页
+ * 登录 / 注册页
  *  - 先读取 /api/pay/config，按 loginMode 决定 code 的获取方式（登录模式与支付模式相互独立）：
  *      loginMode === 'MOCK'   → 使用本地持久化的稳定设备码（storage key: wx_mock_code）作为 code
  *      loginMode === 'WECHAT' → 使用 wx.login() 获取 code
@@ -7,7 +7,6 @@
  *    提交时重新取 code（真实模式会重新 wx.login 拿新 code）再带 phone/password 调用
  *  - 提供“手机号密码登录”作为备用入口（POST /api/auth/login）
  *  - 注册：/api/auth/sms/send {scene:'REGISTER'} + /api/auth/register，成功后自动登录并尝试绑定当前微信
- *  - 找回密码：/api/auth/sms/send {scene:'RESET'} + /api/auth/password/reset，成功后返回登录面板
  */
 const api = require('../../utils/request');
 const auth = require('../../utils/auth');
@@ -22,7 +21,7 @@ function validPassword(pwd) {
 
 Page({
   data: {
-    panel: 'wx', // wx 微信登录 | bind 首次绑定 | pwd 手机号密码登录 | register 注册 | reset 找回密码
+    panel: 'wx', // wx 微信登录 | bind 首次绑定 | pwd 手机号密码登录 | register 注册
     loginMock: false, // 登录是否为模拟模式（决定用稳定设备码还是 wx.login 的 code）
     payMock: false, // 支付是否为模拟模式（仅用于页面文案提示）
     modeChip: '演示模式',
@@ -43,18 +42,13 @@ Page({
     registerNickname: '',
     registerPassword: '',
     registerConfirm: '',
-    // 找回密码表单
-    resetPhone: '',
-    resetCode: '',
-    resetPassword: '',
-    resetConfirm: '',
-    // 验证码发送状态（REGISTER / RESET 各自独立倒计时）
+    // 验证码发送状态（注册倒计时）
     sendingScene: '',
-    countdowns: { REGISTER: 0, RESET: 0 }
+    countdowns: { REGISTER: 0 }
   },
 
   onLoad() {
-    this._timers = { REGISTER: null, RESET: null };
+    this._timers = { REGISTER: null };
     // 已有登录态：直接进入首页
     if (auth.isLoggedIn()) {
       wx.switchTab({ url: '/pages/index/index' });
@@ -69,7 +63,7 @@ Page({
 
   clearAllTimers() {
     if (!this._timers) return;
-    const scenes = ['REGISTER', 'RESET'];
+    const scenes = ['REGISTER'];
     for (let i = 0; i < scenes.length; i++) {
       if (this._timers[scenes[i]]) {
         clearInterval(this._timers[scenes[i]]);
@@ -263,13 +257,13 @@ Page({
       });
   },
 
-  // ---------- 验证码（注册 / 找回密码共用，按场景独立倒计时） ----------
+  // ---------- 注册验证码 ----------
   startCountdown(scene, seconds) {
     const key = 'countdowns.' + scene;
     const total = Math.max(Number(seconds) || 60, 1);
     if (this._timers && this._timers[scene]) clearInterval(this._timers[scene]);
     this.setData({ [key]: total });
-    if (!this._timers) this._timers = { REGISTER: null, RESET: null };
+    if (!this._timers) this._timers = { REGISTER: null };
     this._timers[scene] = setInterval(() => {
       const next = Math.max((this.data.countdowns[scene] || 0) - 1, 0);
       this.setData({ [key]: next });
@@ -280,23 +274,22 @@ Page({
     }, 1000);
   },
 
-  onSendSmsCode(e) {
+  onSendSmsCode() {
     if (this.data.sendingScene) return;
-    const scene = e.currentTarget.dataset.scene === 'RESET' ? 'RESET' : 'REGISTER';
-    if ((this.data.countdowns[scene] || 0) > 0) return;
-    const phone = String(scene === 'REGISTER' ? this.data.registerPhone : this.data.resetPhone).trim();
+    const scene = 'REGISTER';
+    if ((this.data.countdowns.REGISTER || 0) > 0) return;
+    const phone = String(this.data.registerPhone || '').trim();
     if (!PHONE_RE.test(phone)) {
       wx.showToast({ title: '请输入正确的 11 位手机号', icon: 'none' });
       return;
     }
     this.setData({ sendingScene: scene });
-    const codeField = scene === 'REGISTER' ? 'registerCode' : 'resetCode';
     api
       .post('/api/auth/sms/send', { phone: phone, scene: scene }, { silent: true })
       .then((res) => {
         const patch = { sendingScene: '' };
         if (res && res.devCode) {
-          patch[codeField] = res.devCode;
+          patch.registerCode = res.devCode;
           wx.showToast({ title: '验证码已发送，演示验证码已填入', icon: 'none', duration: 2200 });
         } else {
           wx.showToast({ title: '验证码已发送，请查收短信', icon: 'none', duration: 2000 });
@@ -369,51 +362,6 @@ Page({
       .catch(() => null);
   },
 
-  // ---------- 找回密码 ----------
-  onResetSubmit() {
-    if (this.data.logging) return;
-    const phone = String(this.data.resetPhone || '').trim();
-    const code = String(this.data.resetCode || '').trim();
-    const newPassword = String(this.data.resetPassword || '');
-    const confirm = String(this.data.resetConfirm || '');
-    if (!PHONE_RE.test(phone)) {
-      wx.showToast({ title: '请输入正确的 11 位手机号', icon: 'none' });
-      return;
-    }
-    if (!CODE_RE.test(code)) {
-      wx.showToast({ title: '请输入 6 位数字验证码', icon: 'none' });
-      return;
-    }
-    if (!validPassword(newPassword)) {
-      wx.showToast({ title: '新密码需为 6~20 位且不含首尾空格', icon: 'none' });
-      return;
-    }
-    if (newPassword !== confirm) {
-      wx.showToast({ title: '两次输入的新密码不一致', icon: 'none' });
-      return;
-    }
-    this.setData({ logging: true, loadingText: '正在重置…' });
-    api
-      .post('/api/auth/password/reset', { phone: phone, code: code, newPassword: newPassword }, { silent: true })
-      .then(() => {
-        wx.showToast({ title: '密码已重置，请用新密码登录', icon: 'none', duration: 2000 });
-        this.setData({
-          logging: false,
-          loadingText: '',
-          panel: 'pwd',
-          account: phone,
-          password: '',
-          resetCode: '',
-          resetPassword: '',
-          resetConfirm: ''
-        });
-      })
-      .catch((e) => {
-        this.setData({ logging: false, loadingText: '' });
-        this.showError(e, '重置失败，请检查验证码后重试');
-      });
-  },
-
   // ---------- 输入与面板切换 ----------
   onBindPhoneInput(e) {
     this.setData({ bindPhone: e.detail.value });
@@ -442,22 +390,10 @@ Page({
   onRegisterConfirmInput(e) {
     this.setData({ registerConfirm: e.detail.value });
   },
-  onResetPhoneInput(e) {
-    this.setData({ resetPhone: e.detail.value });
-  },
-  onResetCodeInput(e) {
-    this.setData({ resetCode: e.detail.value });
-  },
-  onResetPasswordInput(e) {
-    this.setData({ resetPassword: e.detail.value });
-  },
-  onResetConfirmInput(e) {
-    this.setData({ resetConfirm: e.detail.value });
-  },
   showPanel(e) {
     if (this.data.logging) return;
     const panel = e.currentTarget.dataset.panel;
-    if (panel === 'wx' || panel === 'pwd' || panel === 'bind' || panel === 'register' || panel === 'reset') {
+    if (panel === 'wx' || panel === 'pwd' || panel === 'bind' || panel === 'register') {
       this.setData({ panel: panel });
     }
   }
